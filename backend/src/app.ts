@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import { setupSwagger } from './config/swagger';
 import helmet from 'helmet';
 import cors from 'cors';
 import morgan from 'morgan';
@@ -32,5 +33,6 @@ app.use('/api/operations', operationsRoutes);
 app.use('/api/governance', governanceRoutes);
 
 app.use(errorHandler);
+setupSwagger(app);
 
 export default app;
