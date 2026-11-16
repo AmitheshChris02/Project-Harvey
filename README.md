@@ -9,8 +9,7 @@ A permissioned asset lifecycle and settlement platform built on NPCI Drunix (Hyp
 - [Node.js](https://nodejs.org/) v18+
 - [npm](https://www.npmjs.com/) v9+
 - [Git](https://git-scm.com/)
-- [PostgreSQL](https://www.postgresql.org/) v15+
-- [Docker](https://www.docker.com/) (for Drunix network)
+- [Docker Desktop](https://www.docker.com/) (for PostgreSQL and Drunix network)
 
 ---
 
@@ -31,15 +30,22 @@ git submodule update --init --recursive
 
 ---
 
-## Frontend
+## Database (PostgreSQL via Docker)
+
+Start a PostgreSQL container:
 
 ```bash
-cd frontend
-npm install
-npm run dev
+docker run --name tasr-postgres \
+  -e POSTGRES_PASSWORD=password \
+  -e POSTGRES_DB=tasr_dev \
+  -p 5432:5432 \
+  -d postgres:15
 ```
 
-Runs at **http://localhost:5174**
+> If the container already exists from a previous run, just start it:
+> ```bash
+> docker start tasr-postgres
+> ```
 
 ---
 
@@ -58,27 +64,92 @@ npm install
 cp .env.example .env
 ```
 
-Edit `.env` and set your PostgreSQL connection string and other values:
+The default `.env` is pre-configured for the Docker PostgreSQL above:
 
 ```env
-DATABASE_URL="postgresql://postgres:password@localhost:5432/tasr_dev"
+DATABASE_URL="postgresql://postgres:password@127.0.0.1:5432/tasr_dev"
 PORT=3001
+JWT_SECRET=tasr-dev-jwt-secret-change-in-production
 ```
 
-### 3. Run database migrations
+> Use `127.0.0.1` instead of `localhost` — required for Docker on Windows.
+
+### 3. Push schema to database
+
+```bash
+npm run db:push
+```
+
+> This creates all tables from the Prisma schema without requiring migration files.
+> Use this for local development. For production use `npm run db:migrate`.
+
+### 4. Generate Prisma client
 
 ```bash
 npm run db:generate
-npm run db:migrate
 ```
 
-### 4. Start the dev server
+### 5. Start the dev server
 
 ```bash
 npm run dev
 ```
 
 Runs at **http://localhost:3001**
+
+---
+
+## Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Runs at **http://localhost:5174**
+
+---
+
+## Prisma Studio (DB GUI in browser)
+
+```bash
+cd backend
+npm run db:studio
+```
+
+Opens at **http://localhost:5555** — browse and inspect all tables live.
+
+---
+
+## Authentication
+
+The app uses JWT-based authentication with role-based access control.
+
+### Register
+Go to **http://localhost:5174** → **Create account**
+
+| Field | Description |
+|-------|-------------|
+| Name | Your full name |
+| Email | Unique email address |
+| Password | Min. 8 characters |
+| Role | Select from the 9 available roles |
+| Organisation | Your organisation name (e.g. SteelCo, Tata Motors) |
+
+### Roles and workspaces
+
+| Role | Default workspace |
+|------|------------------|
+| ORIGINATOR | Marketplace |
+| OBLIGOR | Marketplace |
+| BANK_FINANCIER | Marketplace |
+| CITI_BUYER | Marketplace |
+| MUNICIPAL_ISSUER | Marketplace |
+| PUBLIC_INVESTOR | Marketplace |
+| CITI_OPERATIONS | Operations |
+| REGULATOR_OBSERVER | Governance |
+| NETWORK_ADMIN | Governance |
 
 ---
 
@@ -121,6 +192,28 @@ Once the network is running, update the Drunix-related variables in `backend/.en
 | `npm run dev` | Start with hot reload (tsx watch) |
 | `npm run build` | Compile TypeScript to `dist/` |
 | `npm run start` | Run compiled production build |
-| `npm run db:migrate` | Run Prisma migrations |
+| `npm run db:push` | Push Prisma schema to DB (dev) |
+| `npm run db:migrate` | Run Prisma migrations (production) |
 | `npm run db:generate` | Regenerate Prisma client |
-| `npm run db:studio` | Open Prisma Studio (DB GUI) |
+| `npm run db:studio` | Open Prisma Studio at localhost:5555 |
+
+---
+
+## Troubleshooting
+
+**Port 3001 already in use:**
+```bash
+# Windows
+for /f "tokens=5" %a in ('netstat -aon ^| findstr :3001') do taskkill /F /PID %a
+```
+
+**Docker container already exists:**
+```bash
+docker start tasr-postgres
+```
+
+**Prisma advisory lock timeout:**
+Use `npm run db:push` instead of `npm run db:migrate` for local development.
+
+**Database connection timeout on Windows:**
+Make sure `DATABASE_URL` uses `127.0.0.1` not `localhost`.
