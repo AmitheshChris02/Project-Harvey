@@ -1,0 +1,1 @@
+export const AUTH_KEY="tasr-demo-identity"; export const getIdentity=()=>localStorage.getItem(AUTH_KEY); export const setIdentity=(id:string)=>localStorage.setItem(AUTH_KEY,id); export const clearIdentity=()=>localStorage.removeItem(AUTH_KEY);

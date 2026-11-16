@@ -1,0 +1,212 @@
+// This is your Prisma schema file.
+// Run: npx prisma migrate dev --name init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                  String   @id @default(uuid())
+  email               String   @unique
+  name                String
+  organizationId      String
+  organization        Organization @relation(fields: [organizationId], references: [id])
+  roleAssignments     UserRoleAssignment[]
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+model Organization {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  mspId     String
+  users     User[]
+  createdAt DateTime @default(now())
+}
+
+model Role {
+  id          String               @id @default(uuid())
+  name        String               @unique
+  permissions RolePermission[]
+  assignments UserRoleAssignment[]
+}
+
+model Permission {
+  id    String           @id @default(uuid())
+  name  String           @unique
+  roles RolePermission[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id])
+  permission   Permission @relation(fields: [permissionId], references: [id])
+  @@id([roleId, permissionId])
+}
+
+model UserRoleAssignment {
+  userId String
+  roleId String
+  user   User @relation(fields: [userId], references: [id])
+  role   Role @relation(fields: [roleId], references: [id])
+  @@id([userId, roleId])
+}
+
+model Asset {
+  id                  String   @id @default(uuid())
+  assetId             String   @unique
+  assetType           String
+  legalInstrumentType String
+  faceValue           Decimal
+  currency            String   @default("INR")
+  issueDate           DateTime
+  dueDateOrMaturity   DateTime
+  verificationStatus  String   @default("PENDING")
+  pledgeStatus        String   @default("FREE")
+  lifecycleStatus     String   @default("DRAFT")
+  transferRestrictions String[]
+  issuerOrOriginatorId String
+  obligorId           String
+  currentOwnerId      String?
+  ledgerTxId          String?
+  ledgerState         String   @default("DRAFT")
+  invoiceDetails      InvoiceDetail?
+  bondDetails         BondDetail?
+  documents           AssetDocument[]
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+model InvoiceDetail {
+  assetId               String  @id
+  asset                 Asset   @relation(fields: [assetId], references: [assetId])
+  invoiceNumber         String
+  supplierId            String
+  buyerId               String
+  deliveryReference     String
+  paymentTerms          Int
+  acknowledgementStatus String  @default("PENDING")
+  disputeReason         String?
+  purchaseStatus        String  @default("NONE")
+}
+
+model BondDetail {
+  assetId           String  @id
+  asset             Asset   @relation(fields: [assetId], references: [assetId])
+  issuerId          String
+  projectReference  String
+  totalUnits        Int
+  unitValue         Decimal
+  couponRate        Decimal
+  couponFrequency   String
+  maturityDate      DateTime
+  distributionStatus String  @default("PENDING")
+  unitsIssued       Int      @default(0)
+  holdings          BondHolding[]
+}
+
+model BondHolding {
+  id         String     @id @default(uuid())
+  assetId    String
+  holderId   String
+  units      Int
+  bond       BondDetail @relation(fields: [assetId], references: [assetId])
+  acquiredAt DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+  @@unique([assetId, holderId])
+}
+
+model AssetDocument {
+  id         String   @id @default(uuid())
+  assetId    String
+  asset      Asset    @relation(fields: [assetId], references: [assetId])
+  name       String
+  hash       String
+  storageKey String
+  uploader   String
+  uploadedAt DateTime @default(now())
+}
+
+model BusinessTransaction {
+  id              String   @id @default(uuid())
+  type            String
+  assetId         String
+  reference       String   @unique
+  amount          Decimal?
+  currency        String   @default("INR")
+  workflowState   String   @default("CREATED")
+  counterparties  String[]
+  idempotencyKey  String   @unique
+  events          BusinessTransactionEvent[]
+  ledgerTxs       LedgerTransaction[]
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model BusinessTransactionEvent {
+  id                    String              @id @default(uuid())
+  businessTransactionId String
+  transaction           BusinessTransaction @relation(fields: [businessTransactionId], references: [id])
+  action                String
+  actor                 String
+  note                  String?
+  amount                Decimal?
+  currency              String?
+  at                    DateTime            @default(now())
+}
+
+model LedgerTransaction {
+  id                    String              @id @default(uuid())
+  businessTransactionId String
+  transaction           BusinessTransaction @relation(fields: [businessTransactionId], references: [id])
+  assetId               String
+  transactionFunction   String
+  channelId             String
+  chaincodeName         String
+  ledgerTransactionId   String?
+  submittingOrg         String
+  submittedByUserId     String
+  submissionStatus      String              @default("DRAFT")
+  commitStatus          String?
+  validationCode        String?
+  idempotencyKey        String              @unique
+  submittedAt           DateTime?
+  committedAt           DateTime?
+  errorCode             String?
+  errorMessage          String?
+  createdAt             DateTime            @default(now())
+}
+
+model SettlementWorkflow {
+  id             String   @id @default(uuid())
+  assetId        String
+  buyerId        String
+  sellerId       String
+  amount         Decimal
+  currency       String   @default("INR")
+  state          String   @default("CREATED")
+  expiresAt      DateTime
+  fundsHeldAt    DateTime?
+  completedAt    DateTime?
+  failureReason  String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model AuditEvent {
+  id             String   @id @default(uuid())
+  actor          String
+  organizationId String
+  action         String
+  resourceType   String
+  resourceId     String
+  outcome        String
+  note           String?
+  at             DateTime @default(now())
+}
