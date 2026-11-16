@@ -14,6 +14,7 @@ model User {
   id                  String   @id @default(uuid())
   email               String   @unique
   name                String
+  passwordHash        String
   organizationId      String
   organization        Organization @relation(fields: [organizationId], references: [id])
   roleAssignments     UserRoleAssignment[]
