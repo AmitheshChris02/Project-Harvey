@@ -14,5 +14,5 @@ export interface PurchaseOffer{offerId:string;requestId:string;assetId:string;of
 export interface Listing{listingId:string;assetId:string;sellerId:string;sellerName:string;units:number;unitPrice:number;status:"OPEN"|"RESERVED"|"SOLD"|"CANCELLED";createdAt:string}
 export interface EligibilityAttestation{status:"VERIFIED"|"PENDING"|"EXPIRED";reference:string;checkedAt:string}
 export interface BusinessTransaction{id:string;reference:string;type:string;assetId:string;amount:number;counterparties:string[];workflowState:WorkflowState;events:{at:string;actor:string;action:string;note:string}[];ledger:LedgerRef;settlementSimulated:true}
-export interface User{ id:string;name:string;organization:string;role:Role;roles:Role[];permissions:string[];allowedWorkspaces:string[];defaultWorkspace:string;eligibility?:EligibilityAttestation}
+export interface User{ id:string;name:string;organization:string;organizationId?:string;role:Role;roles:Role[];permissions:string[];allowedWorkspaces:string[];defaultWorkspace:string;eligibility?:EligibilityAttestation}
 export interface PortfolioData{holdings:BondHolding[];assets:Asset[];transactions:BusinessTransaction[]}

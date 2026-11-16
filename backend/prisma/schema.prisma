@@ -144,6 +144,7 @@ model BusinessTransaction {
   workflowState   String   @default("CREATED")
   counterparties  String[]
   idempotencyKey  String   @unique
+  cachedResponse  Json?
   events          BusinessTransactionEvent[]
   ledgerTxs       LedgerTransaction[]
   createdAt       DateTime @default(now())
@@ -210,4 +211,38 @@ model AuditEvent {
   outcome        String
   note           String?
   at             DateTime @default(now())
+}
+
+model MarketplaceListing {
+  id                    String              @id @default(uuid())
+  assetId               String
+  sellerId              String
+  sellerOrgId           String
+  quantity              Int
+  remainingQuantity     Int
+  price                 Decimal
+  currency              String              @default("INR")
+  status                String              @default("ACTIVE")
+  expiresAt             DateTime?
+  idempotencyKey        String              @unique
+  businessTransactionId String?
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+  orders                MarketplaceOrder[]
+}
+
+model MarketplaceOrder {
+  id                    String              @id @default(uuid())
+  listingId             String
+  listing               MarketplaceListing  @relation(fields: [listingId], references: [id])
+  buyerId               String
+  buyerOrgId            String
+  quantity              Int
+  price                 Decimal
+  currency              String              @default("INR")
+  status                String              @default("FULFILLED")
+  idempotencyKey        String              @unique
+  businessTransactionId String?
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
 }

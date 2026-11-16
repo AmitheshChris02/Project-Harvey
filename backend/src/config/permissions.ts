@@ -3,34 +3,35 @@ import type { AppRole } from '../types';
 export const ROLE_PERMISSIONS: Record<AppRole, string[]> = {
   ORIGINATOR: [
     'overview', 'explore', 'originate-invoice', 'requests', 'portfolio', 'transactions', 'documents',
-    'assets:read', 'assets:create', 'invoices:create', 'invoices:request-purchase',
+    'assets:read', 'assets:create', 'invoices:create', 'invoices:request-purchase', 'invoices:accept-offer',
+    'transactions:read',
   ],
   OBLIGOR: [
     'overview', 'explore', 'requests', 'transactions', 'documents',
-    'assets:read', 'invoices:acknowledge', 'invoices:dispute',
+    'assets:read', 'invoices:acknowledge', 'invoices:dispute', 'transactions:read',
   ],
   BANK_FINANCIER: [
     'overview', 'explore', 'requests', 'portfolio', 'transactions', 'documents',
-    'assets:read', 'invoices:offer', 'marketplace:read', 'marketplace:order',
+    'assets:read', 'invoices:offer', 'marketplace:read', 'marketplace:order', 'transactions:read',
   ],
   CITI_BUYER: [
     'overview', 'explore', 'requests', 'portfolio', 'transactions', 'documents',
-    'assets:read', 'invoices:offer', 'invoices:accept-offer', 'marketplace:read',
+    'assets:read', 'invoices:offer', 'invoices:accept-offer', 'marketplace:read', 'transactions:read',
   ],
   MUNICIPAL_ISSUER: [
     'overview', 'explore', 'originate-bond', 'portfolio', 'transactions', 'documents',
-    'assets:read', 'assets:create', 'bonds:create', 'bonds:issue', 'bonds:read',
+    'assets:read', 'assets:create', 'bonds:create', 'bonds:issue', 'bonds:read', 'transactions:read',
   ],
   PUBLIC_INVESTOR: [
     'overview', 'explore', 'portfolio', 'transactions', 'documents',
     'assets:read', 'bonds:read', 'bonds:buy', 'marketplace:read', 'marketplace:order',
-    'marketplace:list', 'marketplace:cancel',
+    'marketplace:list', 'marketplace:cancel', 'transactions:read',
   ],
   CITI_OPERATIONS: [
     'overview', 'explore', 'transactions', 'documents',
     'assets:read', 'operations:verification', 'operations:settlements',
     'operations:custody', 'operations:servicing', 'operations:reconciliation',
-    'settlements:read', 'settlements:confirm', 'settlements:cancel',
+    'settlements:read', 'settlements:confirm', 'settlements:cancel', 'transactions:read',
   ],
   REGULATOR_OBSERVER: [
     'governance:network', 'governance:organizations', 'governance:transactions',
@@ -43,8 +44,8 @@ export const ROLE_PERMISSIONS: Record<AppRole, string[]> = {
     'assets:read', 'transactions:read', 'settlements:read',
   ],
   VERIFIER: [
-    'overview', 'explore', 'transactions', 'documents',
-    'assets:read', 'invoices:verify',
+    'overview', 'explore', 'requests', 'transactions', 'documents',
+    'assets:read', 'invoices:verify', 'transactions:read',
   ],
 };
 

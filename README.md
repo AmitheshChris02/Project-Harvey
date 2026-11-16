@@ -6,214 +6,186 @@ A permissioned asset lifecycle and settlement platform built on NPCI Drunix (Hyp
 
 ## Prerequisites
 
-- [Node.js](https://nodejs.org/) v18+
-- [npm](https://www.npmjs.com/) v9+
-- [Git](https://git-scm.com/)
-- [Docker Desktop](https://www.docker.com/) (for PostgreSQL and Drunix network)
+| Tool | Version | Why |
+|------|---------|-----|
+| [Node.js](https://nodejs.org/) | v18+ | Backend + Frontend |
+| [npm](https://www.npmjs.com/) | v9+ | Package manager |
+| [Docker Desktop](https://www.docker.com/) | Latest | PostgreSQL container |
+| [Git](https://git-scm.com/) | Any | Clone with submodules |
 
 ---
 
-## Clone
+## Quick start (Windows)
 
-```bash
+```bat
 git clone --recurse-submodules https://github.com/AmitheshChris02/Project-Harvey.git
 cd Project-Harvey
+start.bat
 ```
 
-> `--recurse-submodules` is required to also pull the pinned Drunix network inside the `drunix/` folder.
+`start.bat` handles everything automatically on first run and every subsequent run:
 
-If you already cloned without it:
+1. Starts (or creates) the PostgreSQL Docker container
+2. Copies `.env.example` → `.env` for both backend and frontend if missing
+3. Runs `npm install` for all packages if `node_modules` is missing
+4. Runs `prisma db push` to create/sync the database schema
+5. Runs the seed script — creates all demo users, one invoice, and one bond
+6. Launches all four dev servers (backend, frontend, Prisma Studio, browser opener)
 
-```bash
-git submodule update --init --recursive
+> **If Docker is not running**, start Docker Desktop first, then run `start.bat`.
+
+---
+
+## What opens automatically
+
+| URL | What |
+|-----|------|
+| http://localhost:5174 | Frontend (React UI) |
+| http://localhost:3001/api-docs | Swagger UI |
+| http://localhost:5555 | Prisma Studio (live DB viewer) |
+
+---
+
+## Demo login credentials
+
+All seeded accounts use the password **`Password123`**.
+
+| Role | Email | What you can do |
+|------|-------|-----------------|
+| ORIGINATOR | steelco@tasr.demo | Register invoices, request purchase |
+| OBLIGOR | tata@tasr.demo | Acknowledge or dispute invoices |
+| VERIFIER | verifier@tasr.demo | Verify invoices (via Swagger) |
+| CITI_BUYER | citi@tasr.demo | Make financing offers |
+| BANK_FINANCIER | hdfc@tasr.demo | Make financing offers |
+| MUNICIPAL_ISSUER | chennai@tasr.demo | Originate and issue bonds |
+| PUBLIC_INVESTOR | priya@tasr.demo | Buy and sell bond units |
+| CITI_OPERATIONS | citiops@tasr.demo | Operations workspace |
+| NETWORK_ADMIN | admin@tasr.demo | Governance workspace |
+
+---
+
+## Seeded demo data
+
+One entry per asset type is seeded — enough to walk through every workflow. Create more from the UI.
+
+| Asset | ID | State |
+|-------|----|-------|
+| Invoice — SteelCo → Tata Motors, ₹72.5 L | `INV-2026-0143` | PENDING acknowledgement |
+| Municipal Bond — Chennai Municipal | `MUN-CHN-2041` | ACTIVE, 62,000 / 1,000,000 units issued |
+| Bond listing (secondary market) | — | 20 units @ ₹5,100 (Priya's holding) |
+
+---
+
+## Full invoice lifecycle (test sequence)
+
+```
+1. steelco@tasr.demo  (ORIGINATOR)
+   → Explore → INV-2026-0143 → "Request Citi Purchase"
+
+2. tata@tasr.demo  (OBLIGOR)
+   → Requests → Review → "Acknowledge invoice"
+
+3. verifier@tasr.demo  (VERIFIER)   ← Swagger only for now
+   POST /api/invoices/INV-2026-0143/verify  { "outcome": "VERIFIED" }
+
+4. citi@tasr.demo  (CITI_BUYER)
+   → Requests → Make offer (e.g. ₹70,00,000)
+
+5. steelco@tasr.demo  (ORIGINATOR)
+   → Requests → Accept offer  →  invoice settles to Citibank
 ```
 
 ---
 
-## Database (PostgreSQL via Docker)
+## Bond lifecycle
 
-Start a PostgreSQL container:
-
-```bash
-docker run --name tasr-postgres \
-  -e POSTGRES_PASSWORD=password \
-  -e POSTGRES_DB=tasr_dev \
-  -p 5432:5432 \
-  -d postgres:15
 ```
+1. chennai@tasr.demo  (MUNICIPAL_ISSUER)
+   → Originate → fill bond form → Submit
 
-> If the container already exists from a previous run, just start it:
-> ```bash
-> docker start tasr-postgres
-> ```
+2. priya@tasr.demo  (PUBLIC_INVESTOR)
+   → Explore → MUN-CHN-2041 → Buy Units
+   → Portfolio → view holding, create secondary listing
+```
 
 ---
 
-## Backend
+## Swagger API testing
 
-### 1. Install dependencies
-
-```bash
-cd backend
-npm install
-```
-
-### 2. Configure environment
-
-```bash
-cp .env.example .env
-```
-
-The default `.env` is pre-configured for the Docker PostgreSQL above:
-
-```env
-DATABASE_URL="postgresql://postgres:password@127.0.0.1:5432/tasr_dev"
-PORT=3001
-JWT_SECRET=tasr-dev-jwt-secret-change-in-production
-```
-
-> Use `127.0.0.1` instead of `localhost` — required for Docker on Windows.
-
-### 3. Push schema to database
-
-```bash
-npm run db:push
-```
-
-> This creates all tables from the Prisma schema without requiring migration files.
-> Use this for local development. For production use `npm run db:migrate`.
-
-### 4. Generate Prisma client
-
-```bash
-npm run db:generate
-```
-
-### 5. Start the dev server
-
-```bash
-npm run dev
-```
-
-Runs at **http://localhost:3001**
+1. Open http://localhost:3001/api-docs
+2. Use `POST /api/auth/login` with any demo credential above
+3. Copy the `token` value from the response
+4. Click **Authorize** (top right) → paste `Bearer <token>`
+5. Add `Idempotency-Key: any-unique-string` header to every POST
 
 ---
 
-## Frontend
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Runs at **http://localhost:5174**
-
----
-
-## Prisma Studio (DB GUI in browser)
-
-```bash
-cd backend
-npm run db:studio
-```
-
-Opens at **http://localhost:5555** — browse and inspect all tables live.
-
----
-
-## Authentication
-
-The app uses JWT-based authentication with role-based access control.
-
-### Register
-Go to **http://localhost:5174** → **Create account**
-
-| Field | Description |
-|-------|-------------|
-| Name | Your full name |
-| Email | Unique email address |
-| Password | Min. 8 characters |
-| Role | Select from the 9 available roles |
-| Organisation | Your organisation name (e.g. SteelCo, Tata Motors) |
-
-### Roles and workspaces
-
-| Role | Default workspace |
-|------|------------------|
-| ORIGINATOR | Marketplace |
-| OBLIGOR | Marketplace |
-| BANK_FINANCIER | Marketplace |
-| CITI_BUYER | Marketplace |
-| MUNICIPAL_ISSUER | Marketplace |
-| PUBLIC_INVESTOR | Marketplace |
-| CITI_OPERATIONS | Operations |
-| REGULATOR_OBSERVER | Governance |
-| NETWORK_ADMIN | Governance |
-
----
-
-## Project Structure
+## Project structure
 
 ```
 Project-Harvey/
-  frontend/       # React + Vite + TypeScript — three RBAC workspaces
-  backend/        # Node.js + Express + TypeScript — API, business logic, Drunix adapter
-  drunix/         # NPCI Drunix network (git submodule — pinned revision)
+  frontend/          React + Vite + TypeScript
+  backend/           Node.js + Express + Prisma + TypeScript
+    prisma/
+      schema.prisma  Database schema
+      seed.ts        Demo data seed script
+    src/
+      controllers/   Request handlers
+      services/      Business logic
+      repositories/  Prisma queries
+      utils/
+        asset-shaper.ts   Converts DB records to frontend shape
+  scripts/
+    open-browser.js  Auto-opens browser tabs on startup
+  start.bat          One-command launcher
 ```
 
 ---
 
-## Drunix Network (Phase 0)
+## Manual setup (if not using start.bat)
 
-The `drunix/` folder contains the full NPCI Drunix source pinned at a specific commit. To start the test network locally, follow the instructions in:
+```bash
+# 1. Start Postgres
+docker run --name tasr-postgres -e POSTGRES_PASSWORD=password -e POSTGRES_DB=tasr_dev -p 5432:5432 -d postgres:15
 
+# 2. Install
+cd backend && npm install
+cd ../frontend && npm install
+cd ..
+
+# 3. Configure
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env
+
+# 4. Schema + seed
+cd backend
+npx prisma db push
+npm run db:seed
+cd ..
+
+# 5. Run
+npm run dev
 ```
-drunix/drunix-network/test-network/README.md
-```
-
-Once the network is running, update the Drunix-related variables in `backend/.env` with the actual peer endpoint, TLS cert paths, MSP ID and key paths.
-
----
-
-## Available Scripts
-
-### Frontend
-
-| Script | Description |
-|--------|-------------|
-| `npm run dev` | Start dev server |
-| `npm run build` | Production build |
-
-### Backend
-
-| Script | Description |
-|--------|-------------|
-| `npm run dev` | Start with hot reload (tsx watch) |
-| `npm run build` | Compile TypeScript to `dist/` |
-| `npm run start` | Run compiled production build |
-| `npm run db:push` | Push Prisma schema to DB (dev) |
-| `npm run db:migrate` | Run Prisma migrations (production) |
-| `npm run db:generate` | Regenerate Prisma client |
-| `npm run db:studio` | Open Prisma Studio at localhost:5555 |
 
 ---
 
 ## Troubleshooting
 
-**Port 3001 already in use:**
-```bash
-# Windows
+**Port 3001 in use:**
+```bat
 for /f "tokens=5" %a in ('netstat -aon ^| findstr :3001') do taskkill /F /PID %a
 ```
 
 **Docker container already exists:**
-```bash
+```bat
 docker start tasr-postgres
 ```
 
-**Prisma advisory lock timeout:**
-Use `npm run db:push` instead of `npm run db:migrate` for local development.
+**`localhost` DB connection refused on Windows:**
+`backend/.env` must use `127.0.0.1` not `localhost` in `DATABASE_URL`.
 
-**Database connection timeout on Windows:**
-Make sure `DATABASE_URL` uses `127.0.0.1` not `localhost`.
+**Frontend shows blank / API errors:**
+Check that `frontend/.env` has `VITE_USE_MOCK=false` and `VITE_API_BASE_URL=http://localhost:3001`.
+
+**Seed runs twice / duplicate key errors:**
+The seed is idempotent — it skips rows that already exist. Safe to run multiple times.
