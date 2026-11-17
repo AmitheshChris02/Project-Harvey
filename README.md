@@ -54,7 +54,7 @@ All seeded accounts use the password **`Password123`**.
 |------|-------|-----------------|
 | ORIGINATOR | steelco@tasr.demo | Register invoices, request purchase |
 | OBLIGOR | tata@tasr.demo | Acknowledge or dispute invoices |
-| VERIFIER | verifier@tasr.demo | Verify invoices (via Swagger) |
+| VERIFIER | verifier@tasr.demo | Verify invoices (Marketplace → Purchase Requests) |
 | CITI_BUYER | citi@tasr.demo | Make financing offers |
 | BANK_FINANCIER | hdfc@tasr.demo | Make financing offers |
 | MUNICIPAL_ISSUER | chennai@tasr.demo | Originate and issue bonds |

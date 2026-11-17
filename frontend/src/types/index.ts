@@ -1,4 +1,4 @@
-export type Role="ORIGINATOR"|"OBLIGOR"|"BANK_FINANCIER"|"CITI_BUYER"|"MUNICIPAL_ISSUER"|"PUBLIC_INVESTOR"|"CITI_OPERATIONS"|"NETWORK_ADMIN"|"REGULATOR_OBSERVER";
+export type Role="ORIGINATOR"|"OBLIGOR"|"BANK_FINANCIER"|"CITI_BUYER"|"MUNICIPAL_ISSUER"|"PUBLIC_INVESTOR"|"CITI_OPERATIONS"|"NETWORK_ADMIN"|"REGULATOR_OBSERVER"|"VERIFIER";
 export type AssetType="INVOICE"|"MUNICIPAL_BOND";
 export type VerificationStatus="PENDING"|"VERIFIED"|"DISPUTED"|"REJECTED";
 export type LedgerState="DRAFT"|"SUBMITTED"|"PENDING_COMMIT"|"COMMITTED"|"FAILED";
@@ -10,8 +10,8 @@ export interface InvoiceDetails{invoiceNumber:string;supplier:string;buyer:strin
 export interface BondDetails{issuer:string;projectReference:string;totalUnits:number;unitValue:number;couponRate:number;couponFrequency:"ANNUAL"|"SEMI_ANNUAL"|"QUARTERLY";maturityDate:string;unitsIssued:number;unitsAvailable:number;distributionStatus:number}
 export interface BondHolding{assetId:string;holderId:string;holderName:string;units:number;acquiredAt:string}
 export interface PurchaseRequest{id:string;assetId:string;requestedAt:string;status:string;originator:string;acknowledgementStatus:string}
-export interface PurchaseOffer{offerId:string;requestId:string;assetId:string;offeredAmount:number;discountAmount:number;discountPercent:number;expiresAt:string;status:"PENDING"|"ACCEPTED"|"REJECTED"|"EXPIRED"}
-export interface Listing{listingId:string;assetId:string;sellerId:string;sellerName:string;units:number;unitPrice:number;status:"OPEN"|"RESERVED"|"SOLD"|"CANCELLED";createdAt:string}
+export interface PurchaseOffer{offerId:string;requestId:string;assetId:string;/** Organisation that made the offer (backend: transaction counterparties[0]); absent in mock data. */financierOrgId?:string;offeredAmount:number;discountAmount:number;discountPercent:number;expiresAt:string;status:"PENDING"|"ACCEPTED"|"REJECTED"|"EXPIRED"}
+export interface Listing{listingId:string;assetId:string;sellerId:string;sellerOrgId?:string;sellerName:string;units:number;unitPrice:number;status:"OPEN"|"RESERVED"|"SOLD"|"CANCELLED";createdAt:string}
 export interface EligibilityAttestation{status:"VERIFIED"|"PENDING"|"EXPIRED";reference:string;checkedAt:string}
 export interface BusinessTransaction{id:string;reference:string;type:string;assetId:string;amount:number;counterparties:string[];workflowState:WorkflowState;events:{at:string;actor:string;action:string;note:string}[];ledger:LedgerRef;settlementSimulated:true}
 export interface User{ id:string;name:string;organization:string;organizationId?:string;role:Role;roles:Role[];permissions:string[];allowedWorkspaces:string[];defaultWorkspace:string;eligibility?:EligibilityAttestation}
