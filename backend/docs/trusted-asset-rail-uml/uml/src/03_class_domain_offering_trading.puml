@@ -1,0 +1,216 @@
+@startuml 03_class_domain_offering_trading
+!include _style.puml
+hide empty members
+skinparam linetype ortho
+skinparam nodesep 45
+skinparam ranksep 55
+title Domain Model 2 of 3 - Valuation, Offering, Trading, Settlement, Pledge and Simulated Bank
+
+legend right
+  |= Colour |= Authoritative store |
+  |<#E8F5E9>| Ledger (Drunix) |
+  |<#E3F2FD>| PostgreSQL |
+  |<#FDF2F8>| Simulated bank (replaced by real bank adapter later) |
+endlegend
+
+class Asset <<Ledger>> {
+  id : UUID
+  state : AssetState
+}
+class Participant <<Postgres>> {
+  id : UUID
+}
+
+package "Valuation" {
+  class ValuationRecord <<Postgres>> {
+    id : UUID
+    assetId : UUID
+    inputsJson : json
+    inputsHash : string
+    discountRateBps : int
+    assetValuePaise : bigint
+    unitPricePaise : bigint
+    validFrom : datetime
+    validUntil : datetime
+    makerId : UUID
+    checkerId : UUID
+    status : PROPOSED | ACTIVE | EXPIRED | SUPERSEDED
+    --
+    anchored on ledger (hash + price + signers)
+  }
+  class ReferenceValue <<Postgres>> {
+    assetId : UUID
+    asOfDate : date
+    valuePaise : bigint
+    bandBps : int
+  }
+}
+
+package "Offering (one engine, four modes)" {
+  class Offering <<Ledger>> {
+    id : UUID
+    assetId : UUID
+    mode : OfferingMode
+    status : OfferingStatus
+    unitPricePaise : bigint
+    totalOfferedUnits : bigint
+    availableUnits : bigint
+    minFundingUnits : bigint
+    allocationRule : PRO_RATA | FIRST_COME | BEST_BID
+    opensAt : datetime
+    closesAt : datetime
+    eligibleClasses : string[]
+    perHolderCapUnits : bigint
+    valuationId : UUID
+  }
+  class OfferingInvite <<Postgres>> {
+    offeringId : UUID
+    participantId : UUID
+    status : string
+  }
+  class Bid <<Postgres>> {
+    id : UUID
+    offeringId : UUID
+    participantId : UUID
+    units : bigint
+    pricePaise : bigint
+    status : string
+    expiresAt : datetime
+  }
+  class Reservation <<Ledger>> {
+    id : UUID
+    offeringId : UUID
+    participantId : UUID
+    units : bigint
+    holdRef : string
+    status : ReservationStatus
+    expiresAt : datetime
+  }
+  class Allocation <<Ledger>> {
+    id : UUID
+    offeringId : UUID
+    participantId : UUID
+    units : bigint
+    amountPaise : bigint
+    status : string
+  }
+  enum OfferingMode {
+    PUBLIC
+    SINGLE
+    AUCTION
+    SYNDICATE
+  }
+}
+
+package "Secondary Market" {
+  class MarketOrder <<Postgres>> {
+    id : UUID
+    assetId : UUID
+    side : BUY | SELL
+    participantId : UUID
+    units : bigint
+    limitPricePaise : bigint
+    status : string
+    expiresAt : datetime
+  }
+  class Trade <<Postgres>> {
+    id : UUID
+    assetId : UUID
+    sellerId : UUID
+    buyerId : UUID
+    units : bigint
+    pricePaise : bigint
+    status : string
+    settlementId : UUID
+  }
+}
+
+package "Settlement and Pledge" {
+  class SettlementWorkflow <<Postgres>> {
+    id : UUID
+    kind : PRIMARY | SECONDARY | REVERSAL
+    subjectRef : string
+    state : SettlementState
+    holdId : UUID
+    ledgerTxId : string
+    captureRef : string
+    failureReason : string
+    attempts : int
+    expiresAt : datetime
+  }
+  class Pledge <<Ledger>> {
+    id : UUID
+    assetId : UUID
+    holderId : UUID
+    units : bigint
+    pledgeeId : UUID
+    status : string
+    loanRef : string
+  }
+}
+
+package "Simulated Bank (PaymentPort adapter)" {
+  class VirtualAccount <<Simulated>> {
+    id : UUID
+    participantId : UUID
+    kind : CUSTOMER | ESCROW | COLLECTION | FEE | SUSPENSE | SERVICING
+    balancePaise : bigint
+    heldPaise : bigint
+  }
+  class PaymentHold <<Simulated>> {
+    id : UUID
+    accountId : UUID
+    amountPaise : bigint
+    reference : string
+    status : HELD | RELEASED | CAPTURED
+    idemKey : string
+  }
+  class BankLedgerEntry <<Simulated>> {
+    id : UUID
+    accountId : UUID
+    counterpartyAccountId : UUID
+    amountPaise : bigint
+    direction : DEBIT | CREDIT
+    reference : string
+    idemKey : string
+    --
+    invariant : entries per reference sum to zero
+  }
+}
+
+Asset "1" -- "0..*" ValuationRecord
+Asset "1" -- "0..*" ReferenceValue
+Asset "1" -- "0..*" Offering
+ValuationRecord "1" <-- "0..*" Offering : priced by (PUBLIC)
+Offering "1" *-- "0..*" OfferingInvite
+Offering "1" *-- "0..*" Bid
+Offering "1" *-- "0..*" Reservation
+Offering "1" *-- "0..*" Allocation
+Reservation "*" --> "1" Participant
+Allocation "*" --> "1" Participant
+OfferingInvite "*" --> "1" Participant
+Bid "*" --> "1" Participant
+Offering ..> OfferingMode
+
+Asset "1" -- "0..*" MarketOrder
+Asset "1" -- "0..*" Trade
+MarketOrder "*" --> "1" Participant
+Trade "*" --> "1" Participant : seller
+Trade "*" --> "1" Participant : buyer
+MarketOrder "0..*" -- "0..*" Trade : matched into
+
+Allocation "1" <-- "0..1" SettlementWorkflow : PRIMARY
+Trade "1" <-- "0..1" SettlementWorkflow : SECONDARY
+SettlementWorkflow "1" --> "0..1" PaymentHold
+PaymentHold "*" --> "1" VirtualAccount
+VirtualAccount "1" -- "0..*" BankLedgerEntry
+Asset "1" -- "0..*" Pledge
+Pledge "*" --> "1" Participant : holder
+Pledge "*" --> "1" Participant : pledgee
+
+note right of SettlementWorkflow
+  Ledger commit and bank payment are never one atomic transaction.
+  This row persists the orchestration state so the DvP can resume
+  after a crash. See the settlement state diagram.
+end note
+@enduml

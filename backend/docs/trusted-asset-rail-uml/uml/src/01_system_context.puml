@@ -1,0 +1,77 @@
+@startuml 01_system_context
+!include _style.puml
+title System Context and Deployment View
+top to bottom direction
+skinparam linetype ortho
+skinparam nodesep 40
+skinparam ranksep 50
+
+actor "Originator\nSteelCo / Chennai" as ORIG
+actor "Obligor\nTata Motors" as OBL
+actor "Investor /\nFinancier" as INV
+actor "Citi desks\nVerification, Valuation,\nPurchase, Operations" as CITI
+actor "Governance /\nRegulator (read-only)" as GOV
+
+node "Client" {
+  component "React + Vite SPA\nMarketplace | Citi Operations | Governance" as UI
+}
+
+node "Backend  (Node + Express + TypeScript)" as BE {
+  component "HTTP API\nroutes, controllers,\nauth, RBAC, validators" as API
+  component "Services\ngeneric engine, no asset-type branches" as SVC
+  component "Repositories\nPrisma" as REPO
+  component "Ports\nPayment | KYC | Rating | EInvoice |\nDocumentStore | Clock | Ledger" as PORTS
+  component "Drunix integration\ngateway | identity | tracker | events" as GW
+  component "Workers\noutbox submit, scheduler,\nevent listener, payout runner" as WORK
+}
+
+database "PostgreSQL\napplication DB\nworkflow + projections" as PG
+storage "Private object storage\ninvoice and bond documents" as OBJ
+
+node "Simulated external systems  (replaceable adapters)" as SIM {
+  component "Simulated bank\nvirtual accounts, holds,\nfailure injection" as BANK
+  component "Simulated KYC,\nrating, e-invoice" as SKYC
+}
+
+node "Drunix test network  (WSL2 + Docker)" as DRX {
+  component "Org1MSP = CitiMSP\nLite Peer, Committing Peer,\nValidation Service" as ORG1
+  component "Org2MSP = MarketParticipantMSP\nLite Peer, Committing Peer,\nValidation Service" as ORG2
+  component "Raft Orderer" as ORD
+  component "trusted-asset chaincode\n(Go)" as CC
+  database "YugabyteDB\nworld state" as YB
+  database "KeyDB\ntransient data" as KDB
+}
+
+ORIG --> UI
+OBL --> UI
+INV --> UI
+CITI --> UI
+GOV --> UI
+UI --> API : HTTPS + JWT\n(never a Drunix key)
+API --> SVC
+SVC --> REPO
+REPO --> PG
+SVC --> PORTS
+PORTS --> BANK
+PORTS --> SKYC
+PORTS --> OBJ
+PORTS --> GW : LedgerPort
+WORK --> SVC
+WORK --> GW
+GW --> ORG1 : gRPC Gateway\n(signed by backend identity)
+GW --> ORG2
+ORG1 --> ORD
+ORG2 --> ORD
+ORG1 ..> CC
+ORG2 ..> CC
+ORG1 --> YB
+ORG2 --> YB
+ORG1 --> KDB
+GW ..> WORK : commit events
+
+note bottom of PG
+  PostgreSQL and Drunix never share one ACID transaction.
+  Consistency uses transaction IDs, commit tracking,
+  idempotency keys, outbox and reconciliation.
+end note
+@enduml

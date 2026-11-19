@@ -1,0 +1,66 @@
+@startuml 31_seq_dispute_halt_reconcile
+!include _style.puml
+title Sequence - Dispute, Verification Revocation, Market Halt and Nightly Reconciliation (flows 7.11 and 7.12)
+autonumber "<b>00"
+
+actor "Obligor" as OBL
+actor "Governance" as GOV
+participant "Reconciliation\njob" as REC
+box "Backend (Express + TypeScript)"
+  participant "Verification /\nGovernance Service" as SVC
+  participant "Reconciliation +\nDiscrepancy Service" as RS
+  database "PostgreSQL" as DB
+  participant "PaymentPort" as BANK
+  participant "Drunix\nintegration" as GW
+end box
+box "Drunix network" #F0FDF4
+  participant "Chaincode" as CC
+end box
+
+== Dispute after fractionalization ==
+OBL -> SVC : obligorDispute(assetId, reason)
+SVC -> GW : raiseDispute
+GW -> CC : RaiseDispute
+CC --> GW : Asset DISPUTED (payout frozen)
+SVC -> DB : notify holders and subscribers\noffering PAUSED if open
+GOV -> SVC : resolveDispute(release | credit note | write-down)
+SVC -> GW : resolveDispute
+GW -> CC : ResolveDispute  (money effects need maker-checker)
+
+== Verification revoked ==
+GOV -> SVC : revoke(assetId, reason)
+SVC -> GW : revokeVerification
+GW -> CC : RevokeVerification
+CC --> GW : trading halted, open reservations cancelled
+SVC -> BANK : release holds of cancelled reservations
+SVC -> RS : raise Discrepancy: decision on existing holders
+
+== Market halt (kill switch) ==
+GOV -> SVC : halt(scope ASSET | TYPE | MARKET, reasonCode, reason)
+SVC -> GW : setMarketHalt
+GW -> CC : SetMarketHalt  (both orgs endorse)
+note right of CC
+  Reserve, transfer and pledge fail with ERR_HALTED
+  until ClearMarketHalt. Reads continue.
+end note
+SVC -> DB : GovernanceAction logged
+
+== Nightly reconciliation ==
+REC -> RS : compareAssets
+RS -> GW : readAsset(each) / getAssetHistory
+RS -> DB : compare state and version with projection
+REC -> RS : compareHoldings
+RS -> GW : listHoldingsByAsset
+RS -> RS : sum(units) == totalUnits, projection == ledger
+REC -> RS : compareSettlements
+RS -> RS : every COMPLETED workflow has a ledger transfer and a captured hold
+REC -> RS : compareBank
+RS -> BANK : double-entry balance check
+alt drift or imbalance
+  RS -> DB : Discrepancy (projection drift, or CRITICAL if bank entries do not sum to zero)
+  RS -> DB : rebuild projection from the ledger (never the reverse)
+  note right of RS : bank imbalance pauses payouts
+else clean
+  RS -> DB : reconciliation report
+end
+@enduml

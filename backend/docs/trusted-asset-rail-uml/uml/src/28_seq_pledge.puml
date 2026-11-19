@@ -1,0 +1,53 @@
+@startuml 28_seq_pledge
+!include _style.puml
+title Sequence - Pledge and Release (holder keeps ownership, units are encumbered)
+autonumber "<b>00"
+
+actor "Holder" as H
+actor "Pledgee\n(lender)" as L
+actor "Citi Operations" as OPS
+box "Backend (Express + TypeScript)"
+  participant "Route +\nController" as API
+  participant "Pledge\nService" as PLG
+  participant "Approval\nService" as APP
+  database "PostgreSQL" as DB
+  participant "Drunix\nintegration" as GW
+end box
+box "Drunix network" #F0FDF4
+  participant "Chaincode" as CC
+end box
+
+H -> API : POST /assets/:id/pledges  (units, pledgee, loanRef)
+API -> PLG : requestPledge
+PLG -> APP : request approvals (per definition matrix)
+L -> API : confirm
+OPS -> API : confirm
+APP --> PLG : APPROVED
+PLG -> GW : pledgeUnits(assetId, holder, units, pledgee)
+GW -> CC : PledgeUnits
+CC -> CC : free units = units - reserved - pledged\nhalt and asset state checked
+alt not enough free units or halted
+  CC --> GW : ERR_INSUFFICIENT_UNITS or ERR_HALTED
+else ok
+  CC --> GW : committed (UnitsPledged)
+  GW -> DB : Holding.pledgedUnits updated
+end
+note right of CC
+  Pledged units cannot be reserved, sold or pledged again.
+  Invoice purchase is never implemented through this flow:
+  purchase is an outright transfer through Mode B.
+end note
+
+== Loan repaid ==
+L -> API : POST /pledges/:id/release
+API -> PLG : release(pledgeId)
+PLG -> GW : releasePledge
+GW -> CC : ReleasePledge
+CC --> GW : committed (PledgeReleased)
+GW -> DB : pledgedUnits decreased
+
+note over PLG, CC
+  If the asset matures while units are pledged, servicing still pays the
+  holder of record. A pledge that blocks redemption becomes a Discrepancy.
+end note
+@enduml

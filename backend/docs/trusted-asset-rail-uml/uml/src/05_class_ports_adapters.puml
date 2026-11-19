@@ -1,0 +1,101 @@
+@startuml 05_class_ports_adapters
+!include _style.puml
+hide empty members
+skinparam nodesep 40
+skinparam ranksep 60
+left to right direction
+title Backend - Ports and Adapters (every external system is replaceable)
+
+legend bottom
+  |= Colour |= Meaning |
+  |<#FDF2F8>| Simulated adapter used in the demo, supports failure injection |
+  |<#F8FAFC>| Real adapter, future. Nothing above the port changes |
+endlegend
+
+package "ports (interfaces)" {
+  interface PaymentPort {
+    placeHold(accountRef, amountPaise, reference, idemKey) : HoldResult
+    releaseHold(holdId) : Result
+    captureHold(holdId, beneficiaryRef) : CaptureResult
+    transfer(from, to, amountPaise, reference, idemKey) : TransferResult
+    submitPayoutBatch(items) : BatchResult
+    getStatus(reference) : PaymentStatus
+    getCollectionReceipts(since) : CollectionReceipt[]
+  }
+  interface KycPort {
+    verifyParticipant(profile) : KycResult
+    screenSanctions(profile) : ScreeningResult
+  }
+  interface RatingPort {
+    getObligorGrade(obligorRef) : GradeResult
+  }
+  interface EInvoicePort {
+    verifyInvoice(irnOrFingerprint) : EInvoiceResult
+  }
+  interface DocumentStorePort {
+    put(file) : StoredDoc
+    get(uri) : Buffer
+    verifyHash(uri, sha256) : bool
+  }
+  interface ClockPort {
+    now() : datetime
+    advance(duration) : void
+  }
+  interface LedgerPort {
+    one method per chaincode function
+    see ledger-contract/functions.json
+  }
+}
+
+package "adapters" {
+  class SimulatedBankAdapter <<Simulated>> {
+    -accounts : VirtualAccount
+    -entries : BankLedgerEntry
+    -failurePlan : FailureInjectionConfig
+  }
+  class RealBankAdapter {
+    future: bank API client
+  }
+  class SimulatedKycAdapter <<Simulated>>
+  class SimulatedRatingAdapter <<Simulated>> {
+    -gradeTable
+  }
+  class SimulatedEInvoiceAdapter <<Simulated>>
+  class LocalOrS3DocumentAdapter {
+    local disk or S3 compatible
+  }
+  class ControllableClockAdapter <<Simulated>> {
+    -clockState : ClockState
+  }
+  class DrunixLedgerAdapter {
+    uses integrations/drunix
+  }
+  class InMemoryLedgerAdapter <<Simulated>> {
+    fast tests, same contract
+  }
+  class FailureInjectionConfig <<Config>> {
+    insufficientFundsOnNextHold : bool
+    timeoutOnCapture : bool
+    partialPayoutBatch : bool
+    reversalAfterPayout : bool
+    mismatchedCollectionRef : bool
+  }
+}
+
+PaymentPort <|.. SimulatedBankAdapter
+PaymentPort <|.. RealBankAdapter
+KycPort <|.. SimulatedKycAdapter
+RatingPort <|.. SimulatedRatingAdapter
+EInvoicePort <|.. SimulatedEInvoiceAdapter
+DocumentStorePort <|.. LocalOrS3DocumentAdapter
+ClockPort <|.. ControllableClockAdapter
+LedgerPort <|.. DrunixLedgerAdapter
+LedgerPort <|.. InMemoryLedgerAdapter
+SimulatedBankAdapter --> FailureInjectionConfig
+
+note bottom of PaymentPort
+  Every method is idempotent through its key.
+  Adapters never throw vendor errors upward.
+  They return typed results mapped to the error taxonomy.
+end note
+@enduml

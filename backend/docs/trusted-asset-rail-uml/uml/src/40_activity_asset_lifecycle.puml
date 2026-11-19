@@ -1,0 +1,87 @@
+@startuml 40_activity_asset_lifecycle
+!include _style.puml
+title Flowchart - Asset End to End: Origination to Redemption (same for every asset type)
+skinparam ActivityFontSize 12
+
+|Originator|
+start
+:Create asset\n(typeCode, face value, attributes);
+|System|
+:Load active definition, validate attributes,\ncompute fingerprint;
+if (Duplicate fingerprint?) then (yes)
+  :Reject (ERR_DUPLICATE_FINGERPRINT);
+  stop
+else (no)
+endif
+|Originator|
+:Upload documents, submit asset;
+|System|
+:Hash documents, anchor hash on ledger;
+:Run verification pipeline from definition;
+|Obligor / Verifiers|
+:Obligor acknowledges (invoice)\nor auditor certifies milestone (bond);
+if (Dispute or gate failed?) then (yes)
+  |System|
+  :Asset REJECTED or DISPUTED;
+  stop
+else (no)
+endif
+|Citi Verification Desk|
+:Custodian verification\n(re-verify document hash);
+|System|
+:Platform compliance gate (policy check);
+:Asset VERIFIED;
+|Citi Valuation Desk|
+:Propose valuation (pricing strategy),\nmaker and checker approve;
+|System|
+:Anchor valuation on ledger;
+|Originator|
+:Choose split from allowed options,\nretention within program limit;
+if (Accept valuation?) then (no)
+  :Asset stays VERIFIED, undistributed;
+  stop
+else (yes)
+endif
+:Choose mode;
+switch (Mode?)
+case (PUBLIC)
+  |System|
+  :Subscriptions with funds hold + reservation;
+case (SINGLE)
+  |System|
+  :Invited institution bids, originator accepts;
+case (AUCTION)
+  |System|
+  :Invited institutions bid, best bid wins;
+case (SYNDICATE)
+  |System|
+  :Commitments, pro-rata allocation;
+endswitch
+|System|
+if (Minimum funding met?) then (no)
+  :Cancel offering, release all holds;
+  stop
+else (yes)
+endif
+:Allocate units, run DvP settlement per allocation;
+:Pay originator net of fees; Asset ACTIVE;
+repeat
+  :Secondary trading and pledging allowed\n(not during freeze, halt, dispute);
+  if (Dispute or revocation?) then (yes)
+    :DISPUTED or REVOKED, payout frozen,\nresolution flow with maker-checker;
+  endif
+repeat while (Maturity reached?) is (no) not (yes)
+:Mark matured, freeze trading, snapshot holders at record date;
+if (Payer funded in full by due date?) then (yes)
+else (no)
+  :OVERDUE, grace period, DEFAULT_PENDING,\npartial receipts paid pro-rata;
+endif
+:Compute entitlements, maker-checker approval;
+:Pay each holder (independent items);
+if (All items PAID or resolved?) then (yes)
+  :Asset REDEEMED, retired forever;
+else (no)
+  :Retry or UNCLAIMED queue, Discrepancy raised;
+endif
+stop
+@enduml

@@ -1,0 +1,54 @@
+@startuml 42_activity_collection_payout
+!include _style.puml
+title Flowchart - Collection, Discrepancy Handling and Payout
+skinparam ActivityFontSize 12
+
+start
+:Maturity scanner finds due schedule event;
+:Mark matured, freeze trading, take record-date snapshot;
+:Collection reconciler reads bank receipts;
+if (Receipt found?) then (no)
+  :OVERDUE\ngrace period, holders notified;
+  if (Paid within grace?) then (no)
+    :DEFAULT_PENDING, exception queue;
+    :Governed recovery or write-down\n(pro-rata, no preference between holders);
+    stop
+  else (yes)
+  endif
+else (yes)
+endif
+if (Reference, payer and amount match?) then (no)
+  :Suspense account + Discrepancy\nmanual match, no payout;
+  stop
+else (yes)
+endif
+:Record PAYER_FUNDED attestation on ledger;
+if (Amount vs due?) then (less)
+  :Partial: distribute pro-rata,\nremaining claim stays open;
+elseif (more) then
+  :Over: pay due amount,\nhold excess in suspense for approved refund;
+else (equal)
+endif
+:Maker computes entitlements\n(integer rounding down, tax, fees, residual);
+:Checker approves\n(extra approver if discrepancy);
+if (Approved?) then (no)
+  :Batch REJECTED, rework;
+  stop
+else (yes)
+endif
+:Payout runner: one idempotent item per holder;
+fork
+  :Item paid -> PAID;
+fork again
+  :Item rejected -> retry same idempotency key;
+  if (Retries exhausted?) then (yes)
+    :UNCLAIMED, funds queued in servicing account;
+  endif
+end fork
+if (All items PAID or resolved?) then (yes)
+  :RedeemAsset, asset retired forever;
+else (no)
+  :Batch PARTIAL, Discrepancy stays open;
+endif
+stop
+@enduml

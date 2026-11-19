@@ -1,0 +1,40 @@
+@startuml 14_state_settlement
+!include _style.puml
+title State Machine - Settlement Workflow (DvP orchestration, PRIMARY and SECONDARY)
+skinparam nodesep 55
+skinparam ranksep 60
+
+[*] --> CREATED : start()\neligibility, band, halt checked
+CREATED --> FUNDS_HELD : PaymentPort.placeHold +\nledger.recordFundsHold
+CREATED --> FAILED : check fails or hold fails\n(nothing on ledger changed)
+FUNDS_HELD --> LEDGER_PENDING : ledger.commitTransfer submitted
+FUNDS_HELD --> FAILED : ledger rejects before commit\n(release hold)
+LEDGER_PENDING --> LEDGER_COMMITTED : commit confirmed
+LEDGER_PENDING --> FAILED : INVALID business error\n(release hold)
+LEDGER_PENDING --> LEDGER_PENDING : commit UNKNOWN:\nresolve by ledger query
+LEDGER_COMMITTED --> CAPTURED : captureHold to seller\n(net of fees)
+LEDGER_COMMITTED --> REVERSAL_REQUIRED : capture unrecoverable\nafter retries
+CAPTURED --> COMPLETED : ledger.recordSettlement
+REVERSAL_REQUIRED --> REVERSED : compensating transfer approved\n(maker-checker), hold released
+
+CREATED --> EXPIRED : time limit
+FUNDS_HELD --> EXPIRED : time limit
+LEDGER_PENDING --> EXPIRED : time limit
+
+COMPLETED --> [*]
+FAILED --> [*]
+REVERSED --> [*]
+EXPIRED --> [*]
+
+state COMPLETED <<Good>>
+state FAILED <<Bad>>
+state EXPIRED <<Bad>>
+state REVERSED <<Terminal>>
+state REVERSAL_REQUIRED <<Wait>>
+
+note bottom of LEDGER_COMMITTED
+  After this point the buyer's funds hold is already guaranteed,
+  so capture is retried with the same idempotency key.
+  This is guaranteed-hold sequencing, not one atomic transaction.
+end note
+@enduml

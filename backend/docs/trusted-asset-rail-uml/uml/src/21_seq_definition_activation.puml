@@ -1,0 +1,61 @@
+@startuml 21_seq_definition_activation
+!include _style.puml
+title Sequence - Asset Type Definition Proposal, Approval and Activation (flow 7.2)
+autonumber "<b>00"
+
+actor "Governance\nproposer" as GOV
+actor "Legal reviewer" as LEG
+actor "Policy approver" as POL
+box "Backend (Express + TypeScript)"
+  participant "Route +\nController" as API
+  participant "Definition\nService" as SVC
+  participant "Strategy\nRegistry" as REG
+  participant "Approval\nService" as APP
+  database "PostgreSQL" as DB
+  participant "Drunix\nintegration" as GW
+  participant "Definition\nLoader" as LOAD
+end box
+box "Drunix network" #F0FDF4
+  participant "Chaincode" as CC
+end box
+
+GOV -> API : POST /definitions  (definitionJson)
+API -> SVC : propose(definition)
+SVC -> SVC : validate against definition.schema
+SVC -> REG : validateStrategies(pricing, schedule, gate keys)
+alt unknown strategy key
+  REG --> SVC : UnknownStrategyError
+  SVC --> API : 422 (plugin required)
+else all keys registered
+  REG --> SVC : ok
+  SVC -> DB : insert AssetTypeDefinition(DRAFT)
+  SVC -> GW : proposeDefinition(typeCode, version, hash)
+  GW -> CC : ProposeDefinition
+  CC --> GW : committed (DefinitionProposed)
+end
+
+LEG -> API : POST /definitions/:id/approve  (legal review)
+API -> APP : approve(requestId)
+POL -> API : POST /definitions/:id/approve  (policy approval)
+API -> APP : approve(requestId)
+APP -> APP : approvers must be two different users
+alt same approver twice
+  APP --> API : ERR_MAKER_CHECKER
+else two distinct approvals
+  APP --> SVC : APPROVED
+end
+
+GOV -> API : POST /definitions/:id/activate
+API -> SVC : activate(definitionId)
+SVC -> GW : activateDefinition(typeCode, version)
+GW -> CC : ActivateDefinition\n(endorsed by both organizations)
+CC --> GW : committed (DefinitionActivated)
+GW -> DB : definition ACTIVE, DEFACTIVE pointer updated
+GW -> LOAD : refreshOnEvent(DefinitionActivated)
+LOAD -> LOAD : verify projection hash == ledger hash
+note over CC, LOAD
+  Live assets stay pinned to the version they were issued under.
+  A new version never rewrites old assets.
+  Seed data (INVOICE, MUNICIPAL_BOND) is loaded through this same flow.
+end note
+@enduml

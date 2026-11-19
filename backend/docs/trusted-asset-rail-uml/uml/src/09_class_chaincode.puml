@@ -1,0 +1,264 @@
+@startuml 09_class_chaincode
+!include _style.puml
+hide empty members
+skinparam nodesep 40
+skinparam ranksep 55
+title Chaincode (Go) - chaincode/trusted-asset: Packages, Functions and State Objects
+
+legend bottom
+  |= Colour |= Meaning |
+  |<#E8F5E9>| Ledger state object |
+  |<#F8FAFC>| Code package (contract functions are thin, rules live in engine) |
+endlegend
+
+package "authz" {
+  class Identity {
+    mspId()
+    attribute(name)
+    desk()
+    role()
+    isAdmitted()
+  }
+  class Policy {
+    allowed(fn, identity) : bool
+    deskConflict(identity) : bool
+    selfDealing(attestor, buyer) : bool
+    makerChecker(maker, checker) : bool
+  }
+}
+
+package "keys" {
+  class Keys {
+    Asset, Holding, HolderIndex
+    Offering, Reservation
+    Valuation, Attestation, Pledge
+    Snapshot, SnapshotEntry, Entitlement
+    Funding, Definition, DefinitionActive
+    Participant, Halt, Idempotency
+  }
+}
+
+package "engine" {
+  class Units {
+    proRata(reservations, available) : Allocation[]
+    largestRemainder()
+    split(face, units) : int
+  }
+  class Lifecycle {
+    canTransition(from, to) : bool
+    apply(asset, event) : AssetState
+  }
+  class DefinitionRules {
+    validateSplit()
+    validateMode()
+    validateRetention()
+    validateHolderClass()
+  }
+  class Pipeline {
+    nextGate(asset, definition)
+    allBlockingPassed(asset, definition)
+  }
+  class Schedule {
+    strategy registry: bullet, periodic coupon, milestone
+  }
+}
+
+package "contract" {
+  class GovernanceContract {
+    ProposeDefinition()
+    ActivateDefinition()
+    DeprecateDefinition()
+    UpsertParticipant()
+    SetMarketHalt()
+    ClearMarketHalt()
+  }
+  class AssetContract {
+    CreateAsset()
+    AttestDocumentHash()
+    SubmitAsset()
+    RecordVerification()
+    RevokeVerification()
+    RaiseDispute()
+    ResolveDispute()
+  }
+  class ValuationContract {
+    AnchorValuation()
+  }
+  class OfferingContract {
+    FreezeSplit()
+    OpenOffering()
+    ReserveUnits()
+    ReleaseReservation()
+    ExpireReservations()
+    CloseOffering()
+    CancelOffering()
+  }
+  class SettlementContract {
+    RecordFundsHold()
+    CommitTransfer()
+    RecordSettlement()
+    RecordSettlementFailure()
+  }
+  class PledgeContract {
+    PledgeUnits()
+    ReleasePledge()
+  }
+  class ServicingContract {
+    MarkMatured()
+    TakeRecordDateSnapshot()
+    RecordPayerFunding()
+    ComputeEntitlements()
+    RecordPayoutStatus()
+    RedeemAsset()
+  }
+  class QueryContract {
+    ReadAsset()
+    ReadHolding()
+    ListHoldingsByAsset()
+    ListHoldingsByHolder()
+    ReadOffering()
+    ReadSnapshot()
+    ReadEntitlements()
+    ReadDefinition()
+    GetAssetHistory()
+  }
+  class IdempotencyGuard {
+    check(clientKey)
+    record(clientKey)
+  }
+}
+
+package "model (world state)" {
+  class AssetState <<Ledger>> {
+    assetId
+    typeCode
+    definitionVersion
+    state
+    originatorId
+    obligorId
+    faceValuePaise
+    totalUnits
+    unitFacePaise
+    docHash
+    fingerprint
+    attributesHash
+    retainedUnits
+    frozenSplit
+  }
+  class HoldingState <<Ledger>> {
+    assetId
+    holderId
+    units
+    pledgedUnits
+    reservedUnits
+  }
+  class OfferingState <<Ledger>> {
+    offeringId
+    mode
+    status
+    unitPricePaise
+    availableUnits
+    minFundingUnits
+  }
+  class ReservationState <<Ledger>> {
+    reservationId
+    holderId
+    units
+    holdRef
+    status
+    expiresAt
+  }
+  class ValuationAnchor <<Ledger>> {
+    valuationId
+    inputsHash
+    unitPricePaise
+    validUntil
+    makerId
+    checkerId
+  }
+  class Attestation <<Ledger>> {
+    gateCode
+    outcome
+    evidenceHash
+    attestorId
+    attestorDesk
+  }
+  class SnapshotState <<Ledger>> {
+    snapshotId
+    recordDate
+    entries
+  }
+  class EntitlementState <<Ledger>> {
+    grossPaise
+    taxPaise
+    feePaise
+    netPaise
+    residualPaise
+    status
+  }
+  class DefinitionState <<Ledger>> {
+    typeCode
+    version
+    rules
+    strategyKeys
+    activeFlag
+  }
+  class HaltState <<Ledger>> {
+    scope
+    target
+    reasonCode
+  }
+}
+
+class Events {
+  emit(name, payload)
+}
+
+GovernanceContract ..> Policy
+AssetContract ..> Policy
+ValuationContract ..> Policy
+OfferingContract ..> Policy
+SettlementContract ..> Policy
+PledgeContract ..> Policy
+ServicingContract ..> Policy
+Policy ..> Identity
+
+AssetContract ..> Lifecycle
+AssetContract ..> Pipeline
+OfferingContract ..> Units
+OfferingContract ..> DefinitionRules
+ServicingContract ..> Schedule
+ServicingContract ..> Units
+SettlementContract ..> Lifecycle
+
+GovernanceContract ..> IdempotencyGuard
+OfferingContract ..> IdempotencyGuard
+SettlementContract ..> IdempotencyGuard
+ServicingContract ..> IdempotencyGuard
+
+AssetContract ..> Keys
+OfferingContract ..> Keys
+SettlementContract ..> Keys
+ServicingContract ..> Keys
+AssetContract ..> Events
+OfferingContract ..> Events
+SettlementContract ..> Events
+ServicingContract ..> Events
+
+AssetContract --> AssetState
+SettlementContract --> HoldingState
+OfferingContract --> OfferingState
+OfferingContract --> ReservationState
+ValuationContract --> ValuationAnchor
+AssetContract --> Attestation
+ServicingContract --> SnapshotState
+ServicingContract --> EntitlementState
+GovernanceContract --> DefinitionState
+GovernanceContract --> HaltState
+
+note bottom of SettlementContract
+  CommitTransfer debits the seller and credits the buyer, and updates both
+  holder indexes, in one chaincode transaction. It requires a matching
+  funds-hold attestation, no halt, no pledge conflict and free seller units.
+end note
+@enduml

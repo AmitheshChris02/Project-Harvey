@@ -1,0 +1,78 @@
+@startuml 23_seq_valuation_split_offering
+!include _style.puml
+title Sequence - Valuation (custodian-set), Split Selection and Offering Opening (flows 7.4 and 7.5)
+autonumber "<b>00"
+
+actor "Owner\n(originator)" as OWN
+actor "Valuation Desk\nmaker" as MK
+actor "Valuation Desk\nchecker" as CK
+box "Backend (Express + TypeScript)"
+  participant "Route +\nController" as API
+  participant "Valuation\nService" as VAL
+  participant "Offering\nService" as OFF
+  participant "Pricing strategy +\nSplit rules" as STR
+  participant "Rating port\n(simulated)" as RAT
+  participant "Approval\nService" as APP
+  database "PostgreSQL" as DB
+  participant "Drunix\nintegration" as GW
+end box
+box "Drunix network" #F0FDF4
+  participant "Chaincode" as CC
+end box
+
+OWN -> API : POST /assets/:id/valuations  (request)
+API -> VAL : propose(assetId)
+VAL -> RAT : getObligorGrade(obligorRef)
+RAT --> VAL : grade + spreadBps
+VAL -> STR : price(face, days, grade, confidence, benchmark, premiums)
+STR --> VAL : discountRateBps, assetValuePaise, unitPricePaise
+VAL -> DB : insert ValuationRecord(PROPOSED)
+
+MK -> API : POST /valuations/:id/review
+API -> APP : request(maker)
+CK -> API : POST /valuations/:id/approve
+API -> APP : approve(checker)
+alt maker == checker
+  APP --> API : ERR_MAKER_CHECKER
+else two different people
+  VAL -> GW : anchorValuation(inputsHash, unitPrice, validUntil, makerId, checkerId)
+  GW -> CC : AnchorValuation\n(desk=VALUATION, both orgs endorse)
+  CC -> CC : verify signers + arithmetic\n(unit price x units = value within 1 unit)
+  CC --> GW : committed (ValuationAnchored)
+  GW -> DB : ValuationRecord ACTIVE with validUntil
+end
+
+note over OWN, VAL
+  Owner may accept, decline (asset stays VERIFIED),
+  or request one re-valuation if inputs changed.
+  The owner cannot edit any number.
+end note
+
+OWN -> API : GET /assets/:id/splits
+API -> OFF : listAllowedSplits(assetId)
+OFF -> STR : allowedSplits(definition, faceValuePaise)
+STR --> OFF : only whole-rupee unit values within program limits
+OFF --> OWN : options with unit price and proceeds before fees
+
+OWN -> API : POST /assets/:id/split  (units, retained units)
+API -> OFF : chooseSplit(assetId, units, retained)
+OFF -> GW : freezeSplit
+GW -> CC : FreezeSplit
+alt invalid split or retention too high
+  CC --> GW : ERR_INVALID_SPLIT
+else valid
+  CC --> GW : committed (SplitFrozen)
+end
+
+OWN -> API : POST /assets/:id/offerings  (mode, invites, window)
+API -> OFF : open(assetId, mode, config)
+OFF -> OFF : mode allowed by definition?\nholder classes respect retail flag?
+OFF -> GW : openOffering(price, mode, window, classes)
+GW -> CC : OpenOffering
+alt valuation expired or price mismatch
+  CC --> GW : ERR_VALUATION_EXPIRED or ERR_PRICE_MISMATCH
+else ok
+  CC --> GW : committed (OfferingOpened)
+  GW -> DB : Offering OPEN, Asset IN_DISTRIBUTION
+end
+@enduml

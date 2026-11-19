@@ -1,0 +1,18 @@
+@startuml 12_state_reservation
+!include _style.puml
+title State Machine - Reservation
+skinparam nodesep 50
+
+[*] --> HELD : ReserveUnits\n(funds hold placed first)
+HELD --> ALLOCATED : offering closes,\nreservation receives units
+HELD --> RELEASED : withdrawn, offering cancelled,\nor unallocated remainder
+HELD --> EXPIRED : expiresAt passed\n(reservation-expiry job)
+ALLOCATED --> SETTLED : settlement COMPLETED
+RELEASED --> [*]
+EXPIRED --> [*]
+SETTLED --> [*]
+
+state EXPIRED <<Bad>>
+state RELEASED <<Wait>>
+state SETTLED <<Good>>
+@enduml

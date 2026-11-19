@@ -1,0 +1,109 @@
+' Shared style for every diagram in this set. Include with: !include _style.puml
+skinparam backgroundColor white
+skinparam defaultFontName Helvetica
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam roundCorner 8
+skinparam dpi 110
+skinparam ArrowColor #475569
+skinparam ArrowFontSize 11
+skinparam ArrowFontColor #334155
+skinparam TitleFontSize 20
+skinparam TitleFontStyle bold
+skinparam TitleFontColor #0F172A
+skinparam NoteBackgroundColor #FFFBEB
+skinparam NoteBorderColor #D97706
+skinparam NoteFontSize 11
+skinparam LegendBackgroundColor #F8FAFC
+skinparam LegendBorderColor #CBD5E1
+skinparam LegendFontSize 11
+skinparam PackageBackgroundColor #FAFBFC
+skinparam PackageBorderColor #94A3B8
+skinparam PackageFontStyle bold
+skinparam PackageFontSize 13
+skinparam RectangleBackgroundColor #FAFBFC
+skinparam RectangleBorderColor #94A3B8
+skinparam NodeBackgroundColor #F8FAFC
+skinparam NodeBorderColor #64748B
+skinparam DatabaseBackgroundColor #E3F2FD
+skinparam DatabaseBorderColor #1565C0
+skinparam StorageBackgroundColor #FFF3E0
+skinparam StorageBorderColor #EF6C00
+skinparam ComponentBackgroundColor #F1F5F9
+skinparam ComponentBorderColor #475569
+skinparam InterfaceBackgroundColor #FFFFFF
+skinparam InterfaceBorderColor #475569
+skinparam ActorBorderColor #334155
+skinparam ActorBackgroundColor #F1F5F9
+
+skinparam class {
+  BackgroundColor #F8FAFC
+  BorderColor #475569
+  FontSize 12
+  AttributeFontSize 11
+  AttributeIconSize 0
+  StereotypeFontSize 10
+  BackgroundColor<<Ledger>> #E8F5E9
+  BorderColor<<Ledger>> #2E7D32
+  BackgroundColor<<Postgres>> #E3F2FD
+  BorderColor<<Postgres>> #1565C0
+  BackgroundColor<<ObjectStore>> #FFF3E0
+  BorderColor<<ObjectStore>> #EF6C00
+  BackgroundColor<<Config>> #F3E8FF
+  BorderColor<<Config>> #7E22CE
+  BackgroundColor<<Plugin>> #FEF9C3
+  BorderColor<<Plugin>> #A16207
+  BackgroundColor<<Simulated>> #FDF2F8
+  BorderColor<<Simulated>> #BE185D
+}
+
+skinparam sequence {
+  ArrowColor #475569
+  LifeLineBorderColor #94A3B8
+  LifeLineBackgroundColor #F1F5F9
+  ParticipantBackgroundColor #F1F5F9
+  ParticipantBorderColor #475569
+  ActorBackgroundColor #F1F5F9
+  ActorBorderColor #334155
+  GroupBackgroundColor #F8FAFC
+  GroupBorderColor #94A3B8
+  GroupHeaderFontColor #0F172A
+  BoxBackgroundColor #FAFBFC
+  BoxBorderColor #CBD5E1
+  DividerBackgroundColor #E2E8F0
+  DividerBorderColor #94A3B8
+  ReferenceBackgroundColor #EEF2FF
+  ReferenceBorderColor #6366F1
+}
+skinparam ParticipantPadding 14
+skinparam BoxPadding 10
+skinparam SequenceDelayFontSize 11
+
+skinparam state {
+  BackgroundColor #F8FAFC
+  BorderColor #475569
+  StartColor #0F172A
+  EndColor #0F172A
+  BackgroundColor<<Terminal>> #E2E8F0
+  BorderColor<<Terminal>> #334155
+  BackgroundColor<<Bad>> #FEE2E2
+  BorderColor<<Bad>> #B91C1C
+  BackgroundColor<<Good>> #DCFCE7
+  BorderColor<<Good>> #15803D
+  BackgroundColor<<Wait>> #FEF3C7
+  BorderColor<<Wait>> #B45309
+}
+
+skinparam activity {
+  BackgroundColor #F8FAFC
+  BorderColor #475569
+  DiamondBackgroundColor #EEF2FF
+  DiamondBorderColor #6366F1
+  StartColor #0F172A
+  EndColor #0F172A
+  BarColor #475569
+}
+skinparam swimlane {
+  BorderColor #94A3B8
+  TitleFontStyle bold
+}

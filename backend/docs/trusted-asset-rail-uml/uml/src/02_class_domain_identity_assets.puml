@@ -1,0 +1,249 @@
+@startuml 02_class_domain_identity_assets
+!include _style.puml
+hide empty members
+skinparam linetype ortho
+skinparam nodesep 45
+skinparam ranksep 55
+title Domain Model 1 of 3 - Identity, Asset Type Definition, Assets and Holdings
+
+legend right
+  |= Colour |= Authoritative store |
+  |<#E8F5E9>| Ledger (Drunix). PostgreSQL keeps a projection |
+  |<#E3F2FD>| PostgreSQL |
+  |<#FFF3E0>| Object storage. Hash is anchored on the ledger |
+  |<#F3E8FF>| Configuration data (definition parts) |
+endlegend
+
+package "Identity and Access" {
+  class Participant <<Postgres>> {
+    id : UUID
+    legalName : string
+    kind : ParticipantKind
+    investorClass : string
+    status : ParticipantStatus
+    kycRef : string
+    admittedAt : datetime
+  }
+  class User <<Postgres>> {
+    id : UUID
+    participantId : UUID
+    email : string
+    passwordHash : string
+    status : string
+  }
+  class Role <<Postgres>> {
+    id : UUID
+    code : string
+  }
+  class Permission <<Postgres>> {
+    id : UUID
+    code : string
+  }
+  class Desk <<Postgres>> {
+    id : UUID
+    code : DeskCode
+    participantId : UUID
+  }
+  class UserDesk <<Postgres>> {
+    userId : UUID
+    deskId : UUID
+    grantedBy : UUID
+    grantedAt : datetime
+  }
+  class SigningIdentity <<Postgres>> {
+    id : UUID
+    participantId : UUID
+    identityKey : string
+    mspLabel : string
+    certFingerprint : string
+    attributes : json
+    status : string
+  }
+  enum ParticipantKind {
+    ORIGINATOR
+    OBLIGOR
+    ISSUER
+    FINANCIER
+    INVESTOR
+    CITI
+    GOVERNANCE
+    REGULATOR
+  }
+  enum ParticipantStatus {
+    REGISTERED
+    KYB_PENDING
+    ADMITTED
+    SUSPENDED
+  }
+  enum DeskCode {
+    VERIFICATION
+    VALUATION
+    PURCHASE
+    OPERATIONS
+  }
+}
+
+package "Asset Type Configuration (data, not code)" {
+  class AssetTypeDefinition <<Ledger>> {
+    typeCode : string
+    version : int
+    status : DRAFT | APPROVED | ACTIVE | DEPRECATED
+    legalInstrument : string
+    legalWrapperRef : string
+    attributeSchemaRef : string
+    definitionHash : string
+    --
+    isModeAllowed(mode) : bool
+    isClassEligible(mode, class) : bool
+  }
+  class GateSpec <<Config>> {
+    seq : int
+    gateCode : string
+    requiredDesk : DeskCode
+    requiredRole : string
+    evidence : string
+    blocking : bool
+  }
+  class UnitRules <<Config>> {
+    minUnitFacePaise : bigint
+    maxTotalUnits : bigint
+    allowedSplitDivisors : bigint[]
+    minLotUnits : bigint
+    perHolderCapBps : int
+    maxRetentionBps : int
+  }
+  class ModePolicy <<Config>> {
+    mode : OfferingMode
+    eligibleClasses : string[]
+    retailEnabled : bool
+  }
+  class PricingSpec <<Config>> {
+    strategyKey : string
+    paramsJson : json
+    referenceBandBps : int
+  }
+  class ScheduleSpec <<Config>> {
+    strategyKey : string
+    paramsJson : json
+  }
+  class ControlsSpec <<Config>> {
+    freezeWindowDays : int
+    graceDays : int
+    feeBps : int
+    approvalMatrix : json
+  }
+}
+
+package "Assets and Holdings" {
+  class Asset <<Ledger>> {
+    id : UUID
+    typeCode : string
+    definitionVersion : int
+    state : AssetState
+    originatorId : UUID
+    obligorId : UUID
+    faceValuePaise : bigint
+    currency : string = INR
+    totalUnits : bigint
+    unitFacePaise : bigint
+    issueDate : date
+    maturityDate : date
+    docHash : string
+    fingerprint : string
+    typeAttributes : jsonb  [Postgres]
+    attributesHash : string
+    retainedUnits : bigint
+    splitFrozen : bool
+    --
+    invariant : totalUnits x unitFacePaise = faceValuePaise
+  }
+  class Holding <<Ledger>> {
+    assetId : UUID
+    holderId : UUID
+    units : bigint
+    pledgedUnits : bigint
+    reservedUnits : bigint
+    --
+    freeUnits() : bigint
+  }
+  class AssetDocument <<ObjectStore>> {
+    id : UUID
+    assetId : UUID
+    kind : string
+    uri : string
+    sha256 : string
+    uploadedBy : UUID
+    verifiedAt : datetime
+  }
+  class VerificationGate <<Ledger>> {
+    id : UUID
+    assetId : UUID
+    gateCode : string
+    status : PENDING | PASSED | FAILED
+    attestorId : UUID
+    evidenceRef : string
+    ledgerTxId : string
+  }
+  class Milestone <<Postgres>> {
+    id : UUID
+    assetId : UUID
+    seq : int
+    description : string
+    amountPaise : bigint
+    status : string
+    certifierId : UUID
+  }
+  enum AssetState {
+    DRAFT
+    SUBMITTED
+    VERIFYING
+    VERIFIED
+    REJECTED
+    IN_DISTRIBUTION
+    ACTIVE
+    DISPUTED
+    REVOKED
+    MATURED
+    OVERDUE
+    DEFAULT_PENDING
+    PAYOUT_IN_PROGRESS
+    REDEEMED
+    WRITTEN_DOWN
+  }
+}
+
+Participant "1" *-- "1..*" User
+Participant "1" *-- "0..*" SigningIdentity
+Participant "1" o-- "0..*" Desk : Citi only
+User "1" -- "0..*" UserDesk
+Desk "1" -- "0..*" UserDesk
+Role "1" -- "0..*" User
+Role "*" -- "*" Permission
+Participant ..> ParticipantKind
+Participant ..> ParticipantStatus
+Desk ..> DeskCode
+
+AssetTypeDefinition "1" *-- "1..*" GateSpec
+AssetTypeDefinition "1" *-- "1" UnitRules
+AssetTypeDefinition "1" *-- "1..*" ModePolicy
+AssetTypeDefinition "1" *-- "1" PricingSpec
+AssetTypeDefinition "1" *-- "1" ScheduleSpec
+AssetTypeDefinition "1" *-- "1" ControlsSpec
+
+Asset "*" --> "1" AssetTypeDefinition : pinned to version
+Asset "*" --> "1" Participant : originator
+Asset "*" --> "0..1" Participant : obligor
+Asset "1" *-- "0..*" AssetDocument
+Asset "1" *-- "1..*" VerificationGate
+Asset "1" *-- "0..*" Milestone
+Asset "1" *-- "1..*" Holding
+Holding "*" --> "1" Participant : holder
+Asset ..> AssetState
+
+note bottom of Asset
+  One table for every asset type.
+  A whole invoice is totalUnits = 1 with one Holding row.
+  Bond coupon data lives in the pinned definition's ScheduleSpec
+  and in typeAttributes, never in a type-specific table.
+end note
+@enduml

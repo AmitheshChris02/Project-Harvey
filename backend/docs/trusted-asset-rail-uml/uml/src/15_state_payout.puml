@@ -1,0 +1,40 @@
+@startuml 15_state_payout
+!include _style.puml
+title State Machines - Payout Batch and Payout Item
+skinparam nodesep 50
+skinparam ranksep 50
+
+state "PayoutBatch" as B {
+  [*] --> DRAFT : entitlements computed
+  DRAFT --> PENDING_APPROVAL : submitted for checker
+  PENDING_APPROVAL --> APPROVED : checker approves\n(extra approver for discrepancy cases)
+  PENDING_APPROVAL --> REJECTED : checker rejects
+  APPROVED --> RUNNING : payout-runner starts
+  RUNNING --> COMPLETED : all items PAID
+  RUNNING --> PARTIAL : some items FAILED or UNCLAIMED
+  REJECTED --> [*]
+  COMPLETED --> [*]
+  PARTIAL --> [*]
+}
+
+state "PayoutItem (one per holder, idempotent)" as I {
+  state "PENDING" as IP
+  state "PAID" as IPAID
+  state "FAILED" as IF
+  state "UNCLAIMED" as IU
+  [*] --> IP
+  IP --> IPAID : bank confirms
+  IP --> IF : bank rejects
+  IF --> IP : retry, same idempotency key
+  IF --> IU : retries exhausted,\nfunds queued in servicing account
+  IPAID --> [*]
+  IU --> [*]
+}
+
+state COMPLETED <<Good>>
+state PARTIAL <<Wait>>
+state REJECTED <<Bad>>
+state IPAID <<Good>>
+state IF <<Bad>>
+state IU <<Wait>>
+@enduml

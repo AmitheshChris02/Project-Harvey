@@ -1,0 +1,84 @@
+@startuml 25_seq_dvp_settlement
+!include _style.puml
+title Sequence - DvP Settlement Orchestrator (shared by primary allocation and secondary trade)
+autonumber "<b>00"
+
+participant "Caller\n(subscription / market service\nor offering-closer job)" as CALL
+box "Backend (Express + TypeScript)"
+  participant "Settlement\nService" as SET
+  participant "Eligibility +\nFee Service" as ELIG
+  database "PostgreSQL" as DB
+  participant "PaymentPort\n(simulated bank)" as BANK
+  participant "Drunix\nintegration" as GW
+  participant "Transaction\nTracker" as TRK
+end box
+box "Drunix network" #F0FDF4
+  participant "Chaincode" as CC
+end box
+participant "Exception queue\n(Discrepancy)" as EXC
+
+CALL -> SET : start(kind, subjectRef)
+SET -> DB : insert SettlementWorkflow(CREATED)
+SET -> ELIG : eligibility, price band, halt, seller free units
+alt any check fails
+  SET -> DB : FAILED (nothing on ledger changed)
+  SET --> CALL : failed with reason
+else checks pass
+  SET -> BANK : placeHold(buyerAccount, amount, ref, idemKey)
+  alt hold fails (insufficient funds / timeout)
+    BANK --> SET : failure
+    SET -> DB : FAILED, release reservation
+  else hold placed
+    BANK --> SET : holdId
+    SET -> GW : recordFundsHold(holdRef)
+    GW -> CC : RecordFundsHold (Operations desk)
+    SET -> DB : FUNDS_HELD
+  end
+end
+
+SET -> GW : commitTransfer(seller, buyer, units)
+GW -> CC : CommitTransfer
+note right of CC
+  Requires matching funds-hold attestation, no halt,
+  no pledge conflict, free seller units.
+  Debits seller, credits buyer, updates both
+  holder indexes in ONE chaincode transaction.
+end note
+SET -> DB : LEDGER_PENDING
+GW -> TRK : waitForCommit
+alt commit INVALID (business error)
+  TRK --> SET : INVALID
+  SET -> BANK : releaseHold(holdId)
+  SET -> DB : FAILED, release reservation
+else commit UNKNOWN
+  TRK --> SET : UNKNOWN
+  loop until decided
+    SET -> GW : resolveUnknown (query ledger by tx id)
+  end
+else commit VALID
+  TRK --> SET : COMMITTED
+  SET -> DB : LEDGER_COMMITTED
+  SET -> BANK : captureHold(holdId, sellerAccount)\n(amount net of fees)
+  alt capture ok
+    BANK --> SET : captured
+    SET -> DB : CAPTURED
+    SET -> GW : recordSettlement
+    GW -> CC : RecordSettlement
+    SET -> DB : COMPLETED
+    SET --> CALL : completed
+  else capture fails after retries (same idempotency key)
+    SET -> DB : REVERSAL_REQUIRED
+    SET -> EXC : raise Discrepancy
+    note over SET, EXC
+      Compensating CommitTransfer needs maker-checker approval.
+      Then state REVERSED and the hold is released.
+    end note
+  end
+end
+
+note over SET
+  On restart the orchestrator resumes from the persisted state.
+  A workflow stuck in a non-terminal state beyond its limit becomes EXPIRED
+  and is released or escalated by reconciliation.
+end note
+@enduml

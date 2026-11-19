@@ -1,0 +1,215 @@
+@startuml 04_class_domain_servicing_controls
+!include _style.puml
+hide empty members
+skinparam nodesep 45
+skinparam ranksep 55
+title Domain Model 3 of 3 - Servicing, Payout, Controls and Transaction Tracking
+
+legend right
+  |= Colour |= Authoritative store |
+  |<#E8F5E9>| Ledger (Drunix) |
+  |<#E3F2FD>| PostgreSQL |
+endlegend
+
+class Asset <<Ledger>> {
+  id : UUID
+  state : AssetState
+}
+
+package "Servicing" {
+  class ScheduleEvent <<Postgres>> {
+    id : UUID
+    assetId : UUID
+    type : COUPON | REDEMPTION | MILESTONE
+    recordDate : date
+    paymentDate : date
+    status : string
+    --
+    produced by the pinned ScheduleSpec strategy
+  }
+  class RecordDateSnapshot <<Ledger>> {
+    id : UUID
+    assetId : UUID
+    scheduleEventId : UUID
+    recordDate : date
+    totalUnits : bigint
+    --
+    immutable once written
+  }
+  class SnapshotEntry <<Ledger>> {
+    snapshotId : UUID
+    holderId : UUID
+    units : bigint
+  }
+  class CollectionReceipt <<Postgres>> {
+    id : UUID
+    assetId : UUID
+    payerRef : string
+    amountPaise : bigint
+    bankRef : string
+    receivedAt : datetime
+    matchStatus : MATCHED | SUSPENSE | MANUAL
+  }
+  class PayoutBatch <<Postgres>> {
+    id : UUID
+    assetId : UUID
+    scheduleEventId : UUID
+    status : BatchStatus
+    totalPaise : bigint
+    makerId : UUID
+    checkerId : UUID
+    approvedAt : datetime
+  }
+  class PayoutItem <<Postgres>> {
+    id : UUID
+    batchId : UUID
+    holderId : UUID
+    grossPaise : bigint
+    taxPaise : bigint
+    feePaise : bigint
+    netPaise : bigint
+    residualPaise : bigint
+    status : PENDING | PAID | FAILED | UNCLAIMED
+    bankRef : string
+    attempts : int
+    idemKey : string
+  }
+}
+
+package "Controls and Governance" {
+  class ApprovalRequest <<Postgres>> {
+    id : UUID
+    kind : string
+    subjectRef : string
+    requiredApprovals : int
+    status : PENDING | APPROVED | REJECTED | EXPIRED
+    createdBy : UUID
+    expiresAt : datetime
+  }
+  class Approval <<Postgres>> {
+    id : UUID
+    requestId : UUID
+    approverId : UUID
+    decision : APPROVE | REJECT
+    reason : string
+    signedAt : datetime
+    --
+    approverId must differ from request creator
+  }
+  class Discrepancy <<Postgres>> {
+    id : UUID
+    assetId : UUID
+    kind : string
+    severity : LOW | MEDIUM | HIGH | CRITICAL
+    status : DiscrepancyStatus
+    detectedBy : string
+    details : json
+    resolution : string
+    resolvedBy : UUID
+  }
+  class MarketHalt <<Ledger>> {
+    id : UUID
+    scope : ASSET | TYPE | MARKET
+    target : string
+    reasonCode : string
+    reason : string
+    haltedBy : UUID
+    clearedBy : UUID
+  }
+  class GovernanceAction <<Postgres>> {
+    id : UUID
+    kind : string
+    subjectRef : string
+    actorId : UUID
+    reason : string
+    createdAt : datetime
+  }
+}
+
+package "Transaction Tracking and Messaging" {
+  class BusinessTransaction <<Postgres>> {
+    id : UUID
+    participantId : UUID
+    idemKey : string
+    kind : string
+    status : string
+    cachedResponse : json
+  }
+  class BusinessTransactionEvent <<Postgres>> {
+    id : UUID
+    transactionId : UUID
+    event : string
+    at : datetime
+  }
+  class LedgerTransaction <<Postgres>> {
+    id : UUID
+    businessTxId : UUID
+    fn : string
+    argsHash : string
+    ledgerTxId : string
+    state : LedgerTxState
+    errorCode : string
+    blockNumber : bigint
+    submittedAt : datetime
+    confirmedAt : datetime
+  }
+  class OutboxMessage <<Postgres>> {
+    id : UUID
+    topic : string
+    payload : json
+    status : string
+    attempts : int
+    nextAttemptAt : datetime
+    lockedBy : string
+  }
+  class EventCheckpoint <<Postgres>> {
+    listenerId : string
+    blockNumber : bigint
+    eventIndex : int
+    updatedAt : datetime
+  }
+  class ClockState <<Postgres>> {
+    id : int
+    offsetSeconds : bigint
+    mode : REAL | CONTROLLED
+  }
+  class AuditEvent <<Postgres>> {
+    id : UUID
+    actorId : UUID
+    participantId : UUID
+    action : string
+    subjectRef : string
+    before : json
+    after : json
+    ledgerTxId : string
+    createdAt : datetime
+    --
+    append only
+  }
+}
+
+Asset "1" -- "0..*" ScheduleEvent
+ScheduleEvent "1" -- "0..1" RecordDateSnapshot
+RecordDateSnapshot "1" *-- "1..*" SnapshotEntry
+Asset "1" -- "0..*" CollectionReceipt
+ScheduleEvent "1" -- "0..*" PayoutBatch
+PayoutBatch "1" *-- "1..*" PayoutItem
+PayoutBatch "1" -- "1" ApprovalRequest : needs maker-checker
+ApprovalRequest "1" *-- "1..*" Approval
+Asset "1" -- "0..*" Discrepancy
+Asset "0..1" -- "0..*" MarketHalt : overlay on any live state
+MarketHalt "1" -- "1" GovernanceAction
+Discrepancy "0..*" -- "0..1" ApprovalRequest : money effect
+
+BusinessTransaction "1" *-- "0..*" BusinessTransactionEvent
+BusinessTransaction "1" -- "0..*" LedgerTransaction
+LedgerTransaction "1" <-- "0..1" OutboxMessage : drives submit
+LedgerTransaction ..> EventCheckpoint : events resume from
+AuditEvent ..> LedgerTransaction : references
+
+note bottom of PayoutItem
+  Rounding rule: round down per holder to the paisa.
+  The residual stays on the entitlement and rolls to the next cycle.
+  One failing item never blocks the others.
+end note
+@enduml

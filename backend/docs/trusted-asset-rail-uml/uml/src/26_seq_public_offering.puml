@@ -1,0 +1,84 @@
+@startuml 26_seq_public_offering
+!include _style.puml
+title Sequence - Public Fractional Offering: Subscription, Reservation, Closing and Allocation (flow 7.6)
+autonumber "<b>00"
+
+actor "Investor A" as IA
+actor "Investor B" as IB
+actor "Originator" as ORG
+box "Backend (Express + TypeScript)"
+  participant "Route +\nController" as API
+  participant "Subscription\nService" as SUB
+  participant "Offering\nService" as OFF
+  participant "Eligibility\nService" as ELIG
+  participant "Settlement\nService" as SET
+  participant "PaymentPort" as BANK
+  database "PostgreSQL" as DB
+  participant "Drunix\nintegration" as GW
+  participant "Jobs\n(expiry, closer)" as JOB
+end box
+box "Drunix network" #F0FDF4
+  participant "Chaincode" as CC
+end box
+
+== Subscription window ==
+IA -> API : POST /offerings/:id/subscriptions  (units)
+API -> SUB : subscribe(offeringId, IA, units)
+SUB -> ELIG : class, lot size, per-holder cap, window, halt
+alt not eligible
+  ELIG --> SUB : ERR_INELIGIBLE_HOLDER or ERR_CAP_EXCEEDED
+  SUB --> IA : rejected
+else eligible
+  SUB -> BANK : placeHold(amount)  (funds held first)
+  BANK --> SUB : holdRef
+  SUB -> GW : reserveUnits(offeringId, IA, units, holdRef)
+  GW -> CC : ReserveUnits
+  CC -> CC : availableUnits -= units\n(serialized through the Offering counter)
+  alt conflict on last units
+    CC --> GW : MVCC conflict, one request fails
+    GW --> SUB : retry with fresh read, or ERR_INSUFFICIENT_UNITS
+    SUB -> BANK : releaseHold(holdRef) if refused
+  else reserved
+    CC --> GW : committed (UnitsReserved)
+    SUB -> DB : Reservation HELD
+  end
+end
+
+IB -> API : POST /offerings/:id/subscriptions
+API -> SUB : subscribe(offeringId, IB, units)
+note right of SUB : same path as Investor A
+
+== Withdraw or expire ==
+IA -> API : withdraw
+API -> SUB : withdraw(reservationId)
+SUB -> GW : releaseReservation
+SUB -> BANK : releaseHold
+JOB -> GW : ExpireReservations(expired keys)  every minute
+JOB -> BANK : releaseHold for each expired reservation
+
+== Closing ==
+JOB -> OFF : close(offeringId)  (window ended or fully subscribed)
+OFF -> GW : closeOffering(offeringId)
+GW -> CC : CloseOffering
+alt reserved units < minimum funding
+  CC --> GW : status CANCELLED
+  OFF -> BANK : release every hold
+  OFF -> DB : Offering CANCELLED, Asset back to VERIFIED
+else minimum met
+  CC -> CC : allocation by rule (pro-rata, largest remainder,\ntie-break by reservation id)
+  CC --> GW : committed (OfferingClosed, UnitsAllocated)
+  loop each allocation
+    OFF -> SET : start(PRIMARY, allocationId)
+    ref over SET, CC : DvP settlement (diagram 25)
+  end
+  OFF -> BANK : release holds on unallocated remainder
+  OFF -> BANK : proceeds to originator net of fees\n(only at successful closing)
+  OFF -> DB : Offering SETTLED, Asset ACTIVE
+end
+note over OFF, CC
+  Oversubscription: allocation rule, remainder released.
+  A failed allocation settlement returns its units per rule.
+  Obligor downgrade or dispute during the window pauses the offering
+  and lets subscribers withdraw.
+end note
+@enduml

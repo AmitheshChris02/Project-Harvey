@@ -1,0 +1,212 @@
+@startuml 06_class_services
+!include _style.puml
+hide empty members
+skinparam nodesep 35
+skinparam ranksep 70
+title Backend - Generic Services and the Ports They Depend On
+
+package "Identity and Governance" {
+  class ParticipantService {
+    register()
+    submitKyb()
+    admit()
+    suspend()
+    grantDesk()
+    issueSigningIdentity()
+  }
+  class DefinitionService {
+    propose()
+    validateStrategies()
+    approve()
+    activate()
+    deprecate()
+    getActive()
+  }
+  class GovernanceService {
+    halt()
+    clearHalt()
+    actionLog()
+    networkStatus()
+  }
+  class ApprovalService {
+    request()
+    approve()
+    reject()
+  }
+}
+
+package "Origination and Distribution" {
+  class AssetService {
+    create()
+    uploadDocument()
+    submit()
+    getAsset()
+    listAssets()
+    getHistory()
+  }
+  class VerificationService {
+    runPipeline()
+    recordGate()
+    obligorAcknowledge()
+    obligorDispute()
+    revoke()
+    resolveDispute()
+  }
+  class ValuationService {
+    propose()
+    review()
+    approve()
+    getValid()
+    requestRevaluation()
+  }
+  class OfferingService {
+    listAllowedSplits()
+    chooseSplit()
+    open()
+    cancel()
+    close()
+    submitBid()
+    inviteFinanciers()
+  }
+  class SubscriptionService {
+    subscribe()
+    withdraw()
+    allocate()
+    listMine()
+  }
+}
+
+package "Trading and Settlement" {
+  class SettlementService <<Config>> {
+    start()
+    holdFunds()
+    commitOwnership()
+    capture()
+    complete()
+    fail()
+    reverse()
+    retry()
+  }
+  class MarketService {
+    listForSale()
+    placeOrder()
+    match()
+    runCallAuction()
+    cancelOrder()
+    checkPriceBand()
+  }
+  class PledgeService {
+    requestPledge()
+    approve()
+    pledge()
+    release()
+  }
+  class EligibilityService {
+    checkParticipant()
+  }
+  class FeeService {
+    computeFees()
+    computeWithholding()
+  }
+}
+
+package "Servicing and Control" {
+  class ServicingService {
+    onMaturity()
+    takeSnapshot()
+    recordCollection()
+    computeEntitlements()
+    approvePayout()
+    runPayout()
+    redeem()
+  }
+  class CustodyService {
+    getHoldings()
+    getStatement()
+    reconcileHoldings()
+  }
+  class DiscrepancyService {
+    raise()
+    triage()
+    resolve()
+    escalate()
+  }
+  class ReconciliationService {
+    compareAssets()
+    compareHoldings()
+    compareSettlements()
+    compareBank()
+    report()
+  }
+}
+
+package "Core and Ports" {
+  class DefinitionLoader <<Config>>
+  class AttributeValidator <<Config>>
+  class StrategyRegistry <<Plugin>>
+  interface LedgerPort
+  interface PaymentPort
+  interface KycPort
+  interface RatingPort
+  interface EInvoicePort
+  interface DocumentStorePort
+  interface ClockPort
+}
+
+ParticipantService ..> KycPort
+ParticipantService ..> LedgerPort
+ParticipantService ..> ApprovalService
+DefinitionService ..> StrategyRegistry
+DefinitionService ..> LedgerPort
+DefinitionService ..> ApprovalService
+GovernanceService ..> LedgerPort
+
+AssetService ..> DefinitionLoader
+AssetService ..> AttributeValidator
+AssetService ..> DocumentStorePort
+AssetService ..> EInvoicePort
+AssetService ..> LedgerPort
+VerificationService ..> StrategyRegistry : gate strategies
+VerificationService ..> DocumentStorePort
+VerificationService ..> LedgerPort
+ValuationService ..> StrategyRegistry : pricing strategy
+ValuationService ..> RatingPort
+ValuationService ..> ApprovalService
+ValuationService ..> LedgerPort
+OfferingService ..> DefinitionLoader
+OfferingService ..> LedgerPort
+SubscriptionService ..> EligibilityService
+SubscriptionService ..> PaymentPort
+SubscriptionService ..> LedgerPort
+SubscriptionService ..> SettlementService
+
+SettlementService ..> PaymentPort
+SettlementService ..> LedgerPort
+SettlementService ..> FeeService
+SettlementService ..> EligibilityService
+MarketService ..> SettlementService
+MarketService ..> EligibilityService
+MarketService ..> LedgerPort
+PledgeService ..> ApprovalService
+PledgeService ..> LedgerPort
+EligibilityService ..> KycPort
+EligibilityService ..> DefinitionLoader
+
+ServicingService ..> StrategyRegistry : schedule strategy
+ServicingService ..> PaymentPort
+ServicingService ..> FeeService
+ServicingService ..> ApprovalService
+ServicingService ..> LedgerPort
+ServicingService ..> ClockPort
+CustodyService ..> LedgerPort
+ReconciliationService ..> LedgerPort
+ReconciliationService ..> PaymentPort
+ReconciliationService ..> DiscrepancyService
+DiscrepancyService ..> ApprovalService
+
+note bottom
+  Rules: routes and controllers call services only.
+  Only services call ports and repositories.
+  No service contains an asset-type branch.
+end note
+@enduml

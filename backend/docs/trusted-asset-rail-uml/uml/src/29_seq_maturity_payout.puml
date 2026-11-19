@@ -1,0 +1,86 @@
+@startuml 29_seq_maturity_payout
+!include _style.puml
+title Sequence - Maturity, Record Date, Collection, Maker-Checker Payout and Redemption (flow 7.10)
+autonumber "<b>00"
+
+actor "Payer\n(obligor / issuer)" as PAY
+actor "Citi Operations\nmaker" as MK
+actor "Citi Operations\nchecker" as CK
+participant "Jobs\n(scheduler, reconciler, runner)" as JOB
+box "Backend (Express + TypeScript)"
+  participant "Servicing\nService" as SRV
+  participant "Schedule strategy +\nFee Service" as STR
+  participant "Approval\nService" as APP
+  database "PostgreSQL" as DB
+  participant "PaymentPort\n(simulated bank)" as BANK
+  participant "Drunix\nintegration" as GW
+end box
+box "Drunix network" #F0FDF4
+  participant "Chaincode" as CC
+end box
+
+JOB -> SRV : maturity-scanner (controllable clock)
+SRV -> STR : schedule(asset, definition)
+STR --> SRV : ScheduleEvents (bullet maturity or coupons + redemption)
+SRV -> GW : markMatured
+GW -> CC : MarkMatured\n(tx time >= maturity, trading freezes)
+JOB -> SRV : at record date: takeSnapshot
+SRV -> GW : takeRecordDateSnapshot
+GW -> CC : TakeRecordDateSnapshot (immutable holders and units)
+
+== Collection ==
+PAY -> BANK : pays Citi collection account (operator action in demo)
+JOB -> BANK : getCollectionReceipts(since)
+BANK --> JOB : receipts
+JOB -> SRV : recordCollection(receipt)
+SRV -> SRV : match by reference, payer, amount
+alt unmatched or wrong reference
+  SRV -> DB : suspense account + Discrepancy, no payout
+else matched
+  SRV -> GW : recordPayerFunding(amount, ref, payer)
+  GW -> CC : RecordPayerFunding (PAYER_FUNDED attestation)
+  note right of CC
+    No payout without PAYER_FUNDED. Citi never pre-funds.
+    Partial payment: pro-rata, remaining claim stays open.
+    Overpayment: pay the due amount, hold excess in suspense.
+  end note
+end
+
+== Entitlements and approval ==
+MK -> SRV : computeEntitlements(assetId, snapshotId)
+SRV -> STR : entitlementBasis + withholding + fees (integer rounding down)
+SRV -> GW : computeEntitlements
+GW -> CC : ComputeEntitlements  (maker and checker, both orgs endorse)
+CC --> GW : gross, tax, fee, net, residual per holder
+CK -> SRV : approvePayout(batchId)
+SRV -> APP : approve (extra approver for discrepancy cases)
+alt maker == checker
+  APP --> SRV : ERR_MAKER_CHECKER
+else approved
+  APP --> SRV : APPROVED
+end
+
+== Payout ==
+JOB -> SRV : payout-runner(batchId)
+loop each holder (independent, idempotent item)
+  SRV -> BANK : pay net amount (idemKey)
+  alt paid
+    BANK --> SRV : confirmed
+    SRV -> GW : recordPayoutStatus(PAID)
+  else rejected
+    BANK --> SRV : failed
+    SRV -> SRV : retry with same idempotency key
+    SRV -> GW : recordPayoutStatus(FAILED or UNCLAIMED)
+  end
+end
+
+== Redemption ==
+SRV -> GW : redeemAsset
+GW -> CC : RedeemAsset\n(every entitlement PAID or explicitly resolved)
+CC --> GW : committed (AssetRedeemed)
+GW -> DB : Asset REDEEMED, can never be reused
+note over SRV, CC
+  Bond: coupon steps repeat per period, redemption happens once at maturity.
+  Invoice held whole: same flow, one entitlement.
+end note
+@enduml

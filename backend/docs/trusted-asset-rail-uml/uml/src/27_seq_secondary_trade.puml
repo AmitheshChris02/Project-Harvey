@@ -1,0 +1,58 @@
+@startuml 27_seq_secondary_trade
+!include _style.puml
+title Sequence - Secondary Trade with Price Band and DvP (flow 7.8)
+autonumber "<b>00"
+
+actor "Seller\n(holder)" as S
+actor "Buyer\n(eligible investor)" as B
+box "Backend (Express + TypeScript)"
+  participant "Route +\nController" as API
+  participant "Market\nService" as MKT
+  participant "Eligibility +\nPrice-band rules" as RULE
+  participant "Settlement\nService" as SET
+  database "PostgreSQL" as DB
+  participant "Drunix\nintegration" as GW
+end box
+box "Drunix network" #F0FDF4
+  participant "Chaincode" as CC
+end box
+participant "reference-value\ncalculator job" as REF
+
+REF -> DB : daily ReferenceValue (accretes toward face, adjusts for credit events)
+
+S -> API : POST /market/orders  (SELL, units, limit price)
+API -> MKT : placeOrder
+MKT -> RULE : eligibility + checkPriceBand(refValue, bandBps)
+alt outside band, freeze window, pledged units, disputed or halted
+  RULE --> MKT : rejected (ERR_OUTSIDE_BAND / ERR_HALTED / ERR_UNITS_PLEDGED)
+else accepted
+  MKT -> GW : reserveUnits (order reservation on seller units)
+  GW -> CC : ReserveUnits
+  CC --> GW : committed
+  MKT -> DB : MarketOrder OPEN
+end
+
+B -> API : POST /market/orders  (BUY, units, limit price)
+API -> MKT : placeOrder
+MKT -> RULE : eligibility + band
+MKT -> DB : MarketOrder OPEN
+
+alt continuous matching (demo default)
+  MKT -> MKT : match() price-time priority
+else periodic call auction (configuration option)
+  MKT -> MKT : runCallAuction() at interval, single clearing price
+end
+MKT -> DB : insert Trade, reduce remaining units of orders
+note right of MKT
+  A partial match leaves the remainder as an open order
+  with its reservation reduced accordingly.
+  Cancelling an order releases its reservation.
+end note
+MKT -> SET : start(SECONDARY, tradeId)
+ref over SET, CC : DvP settlement (diagram 25):\nbuyer hold, CommitTransfer seller -> buyer, capture to seller
+GW -> DB : event UnitsTransferred: both portfolios updated
+note over MKT, CC
+  Record-date snapshots are immutable, so a trade settling after
+  the record date does not change that coupon entitlement.
+end note
+@enduml

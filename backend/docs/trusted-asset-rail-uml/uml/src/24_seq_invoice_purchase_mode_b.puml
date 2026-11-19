@@ -1,0 +1,62 @@
+@startuml 24_seq_invoice_purchase_mode_b
+!include _style.puml
+title Sequence - SteelCo Invoice Purchased by Citi (Mode B, outright assignment, not a pledge)
+autonumber "<b>00"
+
+actor "SteelCo" as ST
+actor "Tata Motors" as TM
+actor "Citi Purchase\nDesk" as BUY
+actor "Citi Operations" as OPS
+box "Backend (Express + TypeScript)"
+  participant "Route +\nController" as API
+  participant "Asset / Verification /\nOffering Services" as SVC
+  participant "Settlement\nService" as SET
+  database "PostgreSQL" as DB
+  participant "Drunix\nintegration" as GW
+end box
+box "Drunix network" #F0FDF4
+  participant "Chaincode" as CC
+end box
+
+ref over ST, CC : Origination and verification (diagram 22): asset VERIFIED,\nTata Motors acknowledged, custodian + platform gates passed
+ref over ST, CC : Valuation, split (totalUnits = 1) and offering open (diagram 23):\nmode SINGLE, invite = Citi Purchase Desk
+
+BUY -> API : GET /offerings (inbox)
+API --> BUY : invited offering with valuation as reference floor
+BUY -> API : POST /offerings/:id/bids  (price, units = 1)
+API -> SVC : submitBid
+SVC -> DB : insert Bid
+SVC -> GW : reserveUnits(offeringId, buyer, 1) after hold
+GW -> CC : ReserveUnits
+CC --> GW : reservation HELD
+
+ST -> API : POST /offerings/:id/accept  (accept offer)
+API -> SVC : close(offeringId, winningBid)
+SVC -> GW : closeOffering
+GW -> CC : CloseOffering\n(allocation rule: all units to one participant)
+CC -> CC : conflicting second acceptance\nis rejected (duplicate-financing guard)
+CC --> GW : committed (UnitsAllocated)
+
+SVC -> SET : start(PRIMARY, allocationId)
+ref over SET, CC : DvP settlement (diagram 25):\nhold buyer funds, CommitTransfer SteelCo -> Citi, capture to SteelCo, record settlement
+
+SET --> DB : SettlementWorkflow COMPLETED
+GW -> DB : projection: Citi Holding units = 1, SteelCo Holding units = 0
+note over ST, CC
+  Outright receivable assignment. SteelCo does not retain ownership.
+  Citi bears Tata Motors' non-payment risk (no recourse) in the demo.
+  Citi Purchase Desk and Citi Verification Desk are different identities.
+  Chaincode refuses a buyer that attested the same asset's verification.
+end note
+
+== At due date (flow 7.10) ==
+TM -> OPS : pays face value into Citi collection account
+OPS -> API : collection receipt matched
+API -> SVC : servicing: recordCollection, computeEntitlements, approvePayout
+SVC -> GW : recordPayerFunding, computeEntitlements, redeemAsset
+GW -> CC : ...
+note right of CC
+  Citi owns the invoice, so entitlement = full proceeds to Citi.
+  The asset is REDEEMED and can never be reused.
+end note
+@enduml

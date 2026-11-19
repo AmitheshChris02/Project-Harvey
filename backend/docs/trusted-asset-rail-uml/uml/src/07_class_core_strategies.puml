@@ -1,0 +1,110 @@
+@startuml 07_class_core_strategies
+!include _style.puml
+hide empty members
+skinparam nodesep 40
+skinparam ranksep 55
+title Backend - Generic Core: Definition Loader, Strategy Registries and Rules
+
+legend bottom
+  |= Colour |= Meaning |
+  |<#FEF9C3>| Plugin: new code only when a genuinely new formula, schedule shape or verifier is needed |
+  |<#F3E8FF>| Configuration: driven by the Asset Type Definition |
+endlegend
+
+package "core/definition" {
+  class DefinitionLoader <<Config>> {
+    -cache : Map
+    getActiveDefinition(typeCode) : AssetTypeDefinition
+    getDefinition(typeCode, version) : AssetTypeDefinition
+    refreshOnEvent(DefinitionActivated)
+    verifyProjectionHash(def) : bool
+  }
+  class AttributeValidator <<Config>> {
+    validateAttributes(definition, attributes) : NormalizedAttributes
+    canonicalHash(attributes) : string
+    fingerprint(definition, attributes) : string
+  }
+}
+
+package "core/strategies" {
+  class StrategyRegistry <<Plugin>> {
+    resolve(kind, key) : Strategy
+    registeredKeys(kind) : string[]
+  }
+  interface PricingStrategy {
+    price(input) : PriceResult
+  }
+  interface ScheduleStrategy {
+    schedule(asset, definition) : ScheduleEvent[]
+    entitlementBasis(event, holding) : bigint
+  }
+  interface GateStrategy {
+    evaluate(asset, evidence) : GateResult
+  }
+  class BenchmarkDiscountPricing <<Plugin>> {
+    benchmark + obligorSpread + tenorPremium + liquidityPremium
+  }
+  class ParOrCouponPricing <<Plugin>> {
+    par or coupon-implied value
+  }
+  class BulletMaturitySchedule <<Plugin>>
+  class PeriodicCouponSchedule <<Plugin>>
+  class MilestoneSchedule <<Plugin>>
+  class ObligorAckGate <<Plugin>>
+  class CustodianVerifyGate <<Plugin>>
+  class PlatformComplianceGate <<Plugin>>
+  class MilestoneCertGate <<Plugin>>
+}
+
+package "core/rules" {
+  class SplitRules {
+    allowedSplits(definition, faceValuePaise) : Split[]
+    validateSplit(definition, faceValuePaise, units) : bool
+  }
+  class EligibilityRules {
+    checkClass(def, mode, class) : bool
+    checkLot(def, units) : bool
+    checkCap(def, holding, units) : bool
+  }
+  class PriceBandRules {
+    withinBand(refValue, bandBps, price) : bool
+  }
+  class Money <<Config>> {
+    paise helpers
+    rates in basis points
+    no floating point
+  }
+}
+
+class PriceResult {
+  discountRateBps : int
+  assetValuePaise : bigint
+  unitPricePaise : bigint
+  components : Component[]
+}
+
+PricingStrategy <|.. BenchmarkDiscountPricing
+PricingStrategy <|.. ParOrCouponPricing
+ScheduleStrategy <|.. BulletMaturitySchedule
+ScheduleStrategy <|.. PeriodicCouponSchedule
+ScheduleStrategy <|.. MilestoneSchedule
+GateStrategy <|.. ObligorAckGate
+GateStrategy <|.. CustodianVerifyGate
+GateStrategy <|.. PlatformComplianceGate
+GateStrategy <|.. MilestoneCertGate
+StrategyRegistry o-- PricingStrategy
+StrategyRegistry o-- ScheduleStrategy
+StrategyRegistry o-- GateStrategy
+PricingStrategy ..> PriceResult
+DefinitionLoader ..> AttributeValidator : schema from definition
+SplitRules ..> Money
+EligibilityRules ..> Money
+PriceBandRules ..> Money
+
+note right of StrategyRegistry
+  Governance may only activate a definition whose strategy keys
+  are all registered. An unknown key throws UnknownStrategyError.
+  This is exactly where "asset type is configuration" stops
+  and a plugin begins.
+end note
+@enduml

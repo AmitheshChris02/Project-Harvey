@@ -1,0 +1,30 @@
+@startuml 11_state_offering
+!include _style.puml
+title State Machine - Offering (all four modes)
+skinparam nodesep 50
+skinparam ranksep 55
+
+[*] --> DRAFT
+DRAFT --> OPEN : valuation valid (PUBLIC),\nsplit frozen, window set
+OPEN --> PAUSED : obligor downgrade, dispute\nor halt during window
+PAUSED --> OPEN : condition cleared
+OPEN --> CLOSING : window ended or\nfully subscribed
+CLOSING --> CLOSED : minimum funding met,\nallocation computed
+CLOSING --> CANCELLED : minimum funding not met
+OPEN --> CANCELLED : originator or governance cancels
+PAUSED --> CANCELLED : originator or governance cancels
+CLOSED --> SETTLED : all allocations settled
+CANCELLED --> [*]
+SETTLED --> [*]
+
+state CANCELLED <<Bad>>
+state PAUSED <<Wait>>
+state SETTLED <<Good>>
+
+note right of CLOSING
+  Allocation rule comes from the definition:
+  PUBLIC / SYNDICATE: pro-rata (largest remainder)
+  AUCTION: best bid takes all
+  SINGLE: accept or reject one offer
+end note
+@enduml

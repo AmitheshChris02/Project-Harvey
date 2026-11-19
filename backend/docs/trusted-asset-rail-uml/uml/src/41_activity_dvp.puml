@@ -1,0 +1,54 @@
+@startuml 41_activity_dvp
+!include _style.puml
+title Flowchart - DvP Settlement Decisions and Failure Paths
+skinparam ActivityFontSize 12
+
+start
+:Settlement requested\n(primary allocation or secondary trade);
+:Create workflow CREATED;
+if (Eligible, within price band, no halt,\nseller has free units?) then (no)
+  :FAILED\nnothing on ledger changed;
+  stop
+else (yes)
+endif
+:Place buyer funds hold (PaymentPort);
+if (Hold placed?) then (no)
+  :FAILED, release reservation;
+  stop
+else (yes)
+endif
+:Record funds-hold attestation on ledger\nstate FUNDS_HELD;
+:Submit CommitTransfer\nstate LEDGER_PENDING;
+repeat
+  :Wait for commit status;
+  if (Status?) then (UNKNOWN)
+    :Query ledger by transaction id;
+  endif
+repeat while (Still UNKNOWN?) is (yes) not (no)
+if (Commit valid?) then (no)
+  if (MVCC conflict?) then (yes)
+    :Retry with fresh read (bounded);
+    detach
+  else (business error)
+    :Release hold, FAILED;
+    stop
+  endif
+else (yes)
+endif
+:LEDGER_COMMITTED\nbuyer funds already guaranteed;
+repeat
+  :Capture hold to seller (same idempotency key);
+repeat while (Capture failed and retries left?) is (yes) not (no)
+if (Captured?) then (yes)
+  :CAPTURED;
+  :Record settlement on ledger;
+  :COMPLETED;
+  stop
+else (no)
+  :REVERSAL_REQUIRED, raise Discrepancy;
+  :Maker-checker approves compensating transfer;
+  :Compensating CommitTransfer, release hold;
+  :REVERSED;
+  stop
+endif
+@enduml

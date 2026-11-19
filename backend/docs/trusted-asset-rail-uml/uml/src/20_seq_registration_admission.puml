@@ -1,0 +1,74 @@
+@startuml 20_seq_registration_admission
+!include _style.puml
+title Sequence - Registration, KYB/KYC, Admission, Desks and Signing Identity (flow 7.1)
+autonumber "<b>00"
+
+actor "New participant" as P
+actor "Citi Operations /\nGovernance" as OPS
+box "Backend (Express + TypeScript)"
+  participant "Route +\nController" as API
+  participant "Participant\nService" as SVC
+  participant "Approval\nService" as APP
+  database "PostgreSQL" as DB
+  participant "KycPort\n(simulated)" as KYC
+  participant "DocumentStore\nPort" as DOC
+  participant "LedgerPort /\nDrunix integration" as GW
+end box
+box "Drunix network" #F0FDF4
+  participant "Chaincode" as CC
+end box
+participant "Identity enrolment\n(CA / infra script)" as CA
+
+P -> API : POST /auth/register
+API -> SVC : register(profile)
+SVC -> DB : insert Participant(REGISTERED) + first User
+API --> P : 201 participantId
+
+P -> API : POST /participants/:id/kyb  (documents)
+API -> SVC : submitKyb(participantId, docs)
+SVC -> DOC : put(file)
+DOC --> SVC : uri + sha256
+SVC -> KYC : verifyParticipant(profile)
+SVC -> KYC : screenSanctions(profile)
+alt KYC passes and no sanctions hit
+  KYC --> SVC : status OK + investorClass
+  SVC -> DB : Participant(KYB_PENDING), store result
+else KYC rejected or sanctions hit
+  KYC --> SVC : rejected
+  SVC -> DB : keep KYB_PENDING + reason\n(sanctions hit: SUSPENDED + Discrepancy)
+  API --> P : 422 with reason
+end
+
+OPS -> API : POST /admin/participants/:id/admit
+API -> SVC : admit(participantId)
+opt financier or Citi participant
+  SVC -> APP : request(maker-checker)
+  APP --> SVC : approved by a second user
+end
+SVC -> DB : insert BusinessTransaction + LedgerTransaction(INTENT) + outbox
+SVC -> GW : upsertParticipant(id, class, ADMITTED)
+GW -> CC : UpsertParticipant
+CC --> GW : committed, event ParticipantUpdated
+GW -> DB : LedgerTransaction COMMITTED, Participant ADMITTED
+note right of CC
+  Ledger stores id, class and status only.
+  No personal data ever goes on the ledger.
+end note
+
+OPS -> API : POST /admin/participants/:id/desks  (Citi only)
+API -> SVC : grantDesk(userId, deskCode)
+SVC -> SVC : desk conflict check\n(no two of VERIFICATION, VALUATION, PURCHASE)
+alt conflict
+  SVC --> API : ERR_DESK_CONFLICT
+else ok
+  SVC -> DB : insert UserDesk
+end
+
+SVC -> CA : enrol identity with role + desk attributes
+CA --> SVC : certificate + key (identities folder)
+SVC -> DB : insert SigningIdentity (fingerprint, attributes)
+note over SVC, CA
+  The participant cannot transact until the signing identity exists.
+  If enrolment fails the retry job keeps the participant in a pending state.
+end note
+@enduml

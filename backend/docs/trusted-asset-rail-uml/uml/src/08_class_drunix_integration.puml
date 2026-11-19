@@ -1,0 +1,154 @@
+@startuml 08_class_drunix_integration
+!include _style.puml
+hide empty members
+skinparam nodesep 40
+skinparam ranksep 55
+title Backend - Drunix Integration Layer (backend/src/integrations/drunix)
+
+note as N0
+  Package names and call patterns come from the pinned Drunix TypeScript
+  Gateway sample. Verify before coding.
+end note
+
+package "integrations/drunix" {
+  class DrunixConfig <<Config>> {
+    channel
+    chaincodeName
+    peerEndpoint
+    tlsRootPath
+    mspMap
+    timeouts
+    retryPolicy
+    loadDrunixConfig()
+  }
+  class IdentityStore {
+    getSigner(identityKey)
+    identityKeyFor(user, deskOrRole) : string
+  }
+  class GatewayPool {
+    -clients : Map
+    getGateway(identityKey)
+    closeAll()
+  }
+  class ContractClient {
+    evaluate(fn, args, identity) : Result
+    submitAsync(fn, args, identity, opts) : SubmittedTx
+    waitForCommit(tx) : CommitStatus
+  }
+  class ErrorMapper {
+    mapLedgerError(err) : AppError
+  }
+  class TransactionTracker {
+    recordIntent(businessTx, fn, args)
+    markSubmitted(id, ledgerTxId)
+    confirm(id) : LedgerTxState
+    resolveUnknown(id)
+  }
+  class EventListener {
+    -checkpoint : EventCheckpoint
+    startListener()
+    handleEvent(evt)
+    reconnectWithBackoff()
+    dedupe(txId, eventIndex)
+  }
+  class OutboxWorker {
+    pollWithSkipLocked()
+    submit(message)
+  }
+  package "contracts (typed wrappers)" {
+    class GovernanceContract {
+      proposeDefinition()
+      activateDefinition()
+      upsertParticipant()
+      setMarketHalt()
+    }
+    class AssetContract {
+      createAsset()
+      attestDocumentHash()
+      submitAsset()
+      recordVerification()
+      revokeVerification()
+      raiseDispute()
+      resolveDispute()
+      readAsset()
+    }
+    class OfferingContract {
+      anchorValuation()
+      freezeSplit()
+      openOffering()
+      reserveUnits()
+      releaseReservation()
+      closeOffering()
+      cancelOffering()
+    }
+    class SettlementContract {
+      recordFundsHold()
+      commitTransfer()
+      recordSettlement()
+      recordSettlementFailure()
+    }
+    class PledgeContract {
+      pledgeUnits()
+      releasePledge()
+    }
+    class ServicingContract {
+      markMatured()
+      takeSnapshot()
+      recordPayerFunding()
+      computeEntitlements()
+      recordPayoutStatus()
+      redeemAsset()
+    }
+    class QueryContract {
+      readHolding()
+      listHoldingsByAsset()
+      listHoldingsByHolder()
+      readSnapshot()
+      getAssetHistory()
+    }
+  }
+}
+
+interface LedgerPort
+class DrunixLedgerAdapter
+class ContractSpec <<Config>> {
+  ledger-contract/functions.json
+  events.json
+  errors.json
+}
+class ProjectionUpdater {
+  applyEvent(evt)
+}
+class ReconciliationService
+
+LedgerPort <|.. DrunixLedgerAdapter
+DrunixLedgerAdapter --> GovernanceContract
+DrunixLedgerAdapter --> AssetContract
+DrunixLedgerAdapter --> OfferingContract
+DrunixLedgerAdapter --> SettlementContract
+DrunixLedgerAdapter --> PledgeContract
+DrunixLedgerAdapter --> ServicingContract
+DrunixLedgerAdapter --> QueryContract
+DrunixLedgerAdapter --> TransactionTracker
+
+GovernanceContract ..> ContractClient
+AssetContract ..> ContractClient
+OfferingContract ..> ContractClient
+SettlementContract ..> ContractClient
+PledgeContract ..> ContractClient
+ServicingContract ..> ContractClient
+QueryContract ..> ContractClient
+
+ContractClient --> GatewayPool
+ContractClient --> ErrorMapper
+GatewayPool --> IdentityStore
+GatewayPool --> DrunixConfig
+IdentityStore --> DrunixConfig
+OutboxWorker --> ContractClient
+OutboxWorker --> TransactionTracker
+EventListener --> GatewayPool
+EventListener --> ProjectionUpdater
+ReconciliationService ..> QueryContract
+ContractSpec ..> ErrorMapper : error codes
+ContractSpec ..> AssetContract : signatures checked by contract test
+@enduml

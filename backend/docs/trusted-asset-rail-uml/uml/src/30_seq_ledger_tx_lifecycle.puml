@@ -1,0 +1,56 @@
+@startuml 30_seq_ledger_tx_lifecycle
+!include _style.puml
+title Sequence - Ledger Write Lifecycle: Intent, Outbox, Endorse, Order, Validate, Commit, Confirm, Project
+autonumber "<b>00"
+
+participant "Service" as SVC
+database "PostgreSQL" as DB
+participant "Outbox\nworker" as WRK
+participant "Drunix\nintegration\n(contract + tracker)" as GW
+box "Drunix network" #F0FDF4
+  participant "Lite Peer\n(simulate + endorse)" as LP
+  participant "Raft\nOrderer" as ORD
+  participant "Validation\nService" as VS
+  participant "Committing Peer\n(MVCC + commit)" as CP
+end box
+participant "Event listener +\nprojection updater" as EVT
+
+SVC -> DB : one DB transaction:\nbusiness status change +\nLedgerTransaction(INTENT) + OutboxMessage
+SVC --> SVC : respond pending to caller\n(never "completed" yet)
+WRK -> DB : poll FOR UPDATE SKIP LOCKED
+WRK -> GW : submitAsync(fn, args, identity, idemKey)
+GW -> LP : propose transaction
+LP -> LP : simulate chaincode,\nbuild read-write set
+LP --> GW : endorsement
+GW -> ORD : send endorsed transaction
+ORD -> ORD : order into block
+ORD -> CP : deliver block
+CP -> VS : check endorsement policy and signatures
+VS --> CP : valid / invalid
+CP -> CP : MVCC check, commit valid writes
+GW -> DB : LedgerTransaction SUBMITTED (ledger tx id)
+
+alt commit status VALID
+  GW -> DB : COMMITTED (block number)
+  CP --> EVT : chaincode event
+  EVT -> DB : update projection, checkpoint(block, index)
+  EVT -> SVC : advance workflow (next step)
+else INVALID with MVCC conflict
+  GW -> DB : INVALID(conflict)
+  GW -> DB : back to INTENT, bounded retry\nwith a fresh read, same idempotency key
+else INVALID with business error
+  GW -> DB : INVALID(error code), workflow FAILED\nwith mapped reason
+else timeout or connection loss
+  GW -> DB : UNKNOWN
+  loop until decided
+    GW -> LP : query ledger by transaction id
+  end
+  GW -> DB : COMMITTED or INVALID
+end
+
+note over EVT
+  Listener reconnects with backoff and resumes from the checkpoint.
+  Events are deduplicated by (tx id, event index).
+  A duplicate submission is harmless: chaincode IDEM~ guard.
+end note
+@enduml

@@ -1,0 +1,90 @@
+@startuml 22_seq_origination_verification
+!include _style.puml
+title Sequence - Origination, Document Hashing and Verification Pipeline (flow 7.3)
+autonumber "<b>00"
+
+actor "Originator\nSteelCo / Chennai" as ORG
+actor "Obligor\nTata Motors" as OBL
+actor "Citi Verification\nDesk" as VER
+box "Backend (Express + TypeScript)"
+  participant "Route +\nController" as API
+  participant "Asset\nService" as ASSET
+  participant "Verification\nService" as VSVC
+  participant "Definition Loader +\nAttribute Validator" as DEF
+  database "PostgreSQL" as DB
+  participant "DocumentStore +\nEInvoice ports" as PORTS
+  participant "Drunix\nintegration" as GW
+  participant "Event listener +\nprojection" as EVT
+end box
+box "Drunix network" #F0FDF4
+  participant "Chaincode" as CC
+end box
+
+ORG -> API : POST /assets  (typeCode, face value, attributes)
+API -> ASSET : create(input)
+ASSET -> DEF : getActiveDefinition(typeCode)
+ASSET -> DEF : validateAttributes + canonicalHash + fingerprint
+ASSET -> DB : findByFingerprint(originator, fingerprint)
+alt duplicate fingerprint (first defence)
+  ASSET --> API : 409 duplicate
+else new
+  ASSET -> DB : insert Asset(DRAFT, typeAttributes JSONB)
+end
+
+ORG -> API : POST /assets/:id/documents
+API -> ASSET : uploadDocument(file)
+ASSET -> PORTS : DocumentStore.put(file)
+PORTS --> ASSET : uri + sha256
+opt invoice with IRN
+  ASSET -> PORTS : EInvoice.verifyInvoice(irn)
+end
+ASSET -> GW : createAsset(assetId, hashes, definitionVersion)
+GW -> CC : CreateAsset
+alt fingerprint exists globally (authoritative defence)
+  CC --> GW : ERR_DUPLICATE_FINGERPRINT
+else created
+  CC --> GW : committed (AssetCreated)
+end
+ASSET -> GW : attestDocumentHash(assetId, sha256)
+GW -> CC : AttestDocumentHash
+
+ORG -> API : POST /assets/:id/submit
+API -> ASSET : submit(assetId)
+ASSET -> GW : submitAsset
+GW -> CC : SubmitAsset
+CC --> GW : state SUBMITTED
+ASSET -> VSVC : runPipeline(assetId)
+VSVC -> DB : create VerificationGate rows in definition order
+
+== Obligor gate (invoices) ==
+OBL -> API : POST /assets/:id/acknowledge
+API -> VSVC : obligorAcknowledge(assetId)
+VSVC -> GW : recordVerification(OBLIGOR_ACK, signed by obligor)
+GW -> CC : RecordVerification
+CC --> GW : attestation stored
+note right of OBL
+  A dispute instead calls obligorDispute.
+  The asset is marked DISPUTED and cannot be financed.
+end note
+
+== Custodian gate ==
+VER -> API : POST /assets/:id/verifications/CUSTODIAN
+API -> VSVC : recordGate(assetId, CUSTODIAN)
+VSVC -> PORTS : DocumentStore.verifyHash(uri, sha256)
+alt hash mismatch
+  PORTS --> VSVC : false
+  VSVC -> DB : raise Discrepancy (incident), block asset
+else hash matches
+  VSVC -> GW : recordVerification(CUSTODIAN)
+  GW -> CC : RecordVerification\n(requires desk=VERIFICATION)
+end
+
+== Platform compliance gate ==
+VSVC -> VSVC : policy check:\nparticipant admitted, definition active,\nprogram flags allow requested modes
+VSVC -> GW : recordVerification(PLATFORM_COMPLIANCE)
+GW -> CC : RecordVerification
+CC -> CC : last blocking gate passed,\ndoc hash re-checked
+CC --> GW : event AssetVerified
+GW -> EVT : AssetVerified
+EVT -> DB : projection: Asset VERIFIED
+@enduml

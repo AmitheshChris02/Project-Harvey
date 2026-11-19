@@ -1,0 +1,33 @@
+@startuml 16_state_discrepancy_approval
+!include _style.puml
+title State Machines - Discrepancy and Approval Request
+skinparam nodesep 50
+skinparam ranksep 50
+
+state "Discrepancy" as D {
+  [*] --> RAISED : job, reconciliation\nor operator
+  RAISED --> TRIAGED : owner assigned,\nseverity set
+  TRIAGED --> ESCALATED : critical or unresolved
+  ESCALATED --> TRIAGED : returned with instruction
+  TRIAGED --> RESOLVED : fix applied\n(money effect needs maker-checker)
+  TRIAGED --> WRITTEN_OFF : governed write-off
+  RESOLVED --> [*]
+  WRITTEN_OFF --> [*]
+}
+
+state "ApprovalRequest" as A {
+  [*] --> PENDING
+  PENDING --> APPROVED : required approvals reached\n(approver differs from creator)
+  PENDING --> REJECTED : any approver rejects
+  PENDING --> EXPIRED : expiresAt passed
+  APPROVED --> [*]
+  REJECTED --> [*]
+  EXPIRED --> [*]
+}
+
+state RESOLVED <<Good>>
+state APPROVED <<Good>>
+state REJECTED <<Bad>>
+state EXPIRED <<Bad>>
+state ESCALATED <<Wait>>
+@enduml

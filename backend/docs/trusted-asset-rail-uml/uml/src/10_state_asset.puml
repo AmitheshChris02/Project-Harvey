@@ -1,0 +1,44 @@
+@startuml 10_state_asset
+!include _style.puml
+title State Machine - Asset (ledger-owned lifecycle)
+skinparam nodesep 40
+skinparam ranksep 50
+
+[*] --> DRAFT : CreateAsset
+DRAFT --> SUBMITTED : SubmitAsset\n(documents hashed)
+SUBMITTED --> VERIFYING : first gate recorded
+VERIFYING --> VERIFIED : last blocking gate passes\n(doc hash re-verified)
+VERIFYING --> REJECTED : blocking gate fails
+VERIFIED --> IN_DISTRIBUTION : OpenOffering\n(valuation valid, split frozen)
+IN_DISTRIBUTION --> ACTIVE : CloseOffering\n(allocation settled)
+IN_DISTRIBUTION --> VERIFIED : offering cancelled or\nunder-subscribed
+ACTIVE --> DISPUTED : RaiseDispute
+DISPUTED --> ACTIVE : ResolveDispute\n(claim upheld)
+ACTIVE --> REVOKED : RevokeVerification
+VERIFIED --> REVOKED : RevokeVerification
+ACTIVE --> MATURED : MarkMatured\n(tx time >= maturity)
+MATURED --> OVERDUE : no full payer funding by due date
+OVERDUE --> DEFAULT_PENDING : grace period elapsed
+MATURED --> PAYOUT_IN_PROGRESS : payer funded +\nComputeEntitlements
+OVERDUE --> PAYOUT_IN_PROGRESS : late payment accepted
+PAYOUT_IN_PROGRESS --> REDEEMED : every entitlement PAID\nor resolved (RedeemAsset)
+DEFAULT_PENDING --> WRITTEN_DOWN : governed resolution
+REJECTED --> [*]
+REVOKED --> [*]
+REDEEMED --> [*]
+WRITTEN_DOWN --> [*]
+
+state REJECTED <<Bad>>
+state REVOKED <<Bad>>
+state OVERDUE <<Wait>>
+state DEFAULT_PENDING <<Wait>>
+state DISPUTED <<Wait>>
+state REDEEMED <<Good>>
+state ACTIVE <<Good>>
+
+note right of ACTIVE
+  A market halt is an overlay, not a state.
+  While halted, ReserveUnits, CommitTransfer
+  and PledgeUnits are rejected.
+end note
+@enduml

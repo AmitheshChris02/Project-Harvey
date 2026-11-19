@@ -1,0 +1,26 @@
+@startuml 13_state_ledger_tx
+!include _style.puml
+title State Machine - Ledger Transaction Tracking (PostgreSQL LedgerTransaction)
+skinparam nodesep 55
+skinparam ranksep 55
+
+[*] --> INTENT : recordIntent\n(same DB transaction as business change + outbox row)
+INTENT --> SUBMITTED : outbox worker submits,\nledger tx id received
+SUBMITTED --> COMMITTED : commit status valid
+SUBMITTED --> INVALID : commit status invalid\n(MVCC conflict or business error)
+SUBMITTED --> UNKNOWN : timeout or connection loss
+UNKNOWN --> COMMITTED : resolveUnknown queries ledger
+UNKNOWN --> INVALID : resolveUnknown queries ledger
+INVALID --> INTENT : conflict code:\nbounded retry with fresh read
+COMMITTED --> [*]
+INVALID --> [*] : business error:\nworkflow FAILED with mapped reason
+
+state COMMITTED <<Good>>
+state INVALID <<Bad>>
+state UNKNOWN <<Wait>>
+
+note right of UNKNOWN
+  Never assume an outcome.
+  The UI shows pending until the ledger decides.
+end note
+@enduml
