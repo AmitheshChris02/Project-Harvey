@@ -1,0 +1,283 @@
+@startuml
+title Harvey invoice flow — upload through valuation decision
+hide methods
+hide circle
+skinparam classAttributeIconSize 0
+skinparam classBackgroundColor<<Existing>> #E8F0FA
+skinparam classBackgroundColor<<Proposed>> #E8F5EC
+skinparam classBackgroundColor<<Extend>> #FFF3D9
+
+class Organization <<Existing>> {
+  id : text [PK]
+  name : text [unique]
+  mspId : text
+  createdAt : timestamp
+}
+
+class User <<Existing>> {
+  id : text [PK]
+  organizationId : text [FK]
+  email : text [unique]
+  name : text
+  passwordHash : text
+  createdAt : timestamp
+  updatedAt : timestamp
+}
+
+class Role <<Existing>> {
+  id : text [PK]
+  name : text [unique]
+}
+
+class UserRoleAssignment <<Existing>> {
+  userId : text [PK, FK]
+  roleId : text [PK, FK]
+}
+
+class AssetSubmission <<Proposed>> {
+  id : uuid [PK]
+  originatorOrgId : text [FK]
+  assetTypeCode : text [INVOICE for this flow]
+  status : text [initially UPLOADED]
+  statusReasonCode : text?
+  draftFields : jsonb?
+  reviewIssues : jsonb?
+  currentVersionId : uuid? [FK]
+  assetId : text? [FK, unique]
+  createdAt : timestamptz
+  updatedAt : timestamptz
+  createdBy : text
+  updatedBy : text
+}
+
+class SubmissionDocument <<Proposed>> {
+  id : uuid [PK]
+  submissionId : uuid [FK]
+  originatorOrgId : text [FK]
+  storageKey : text
+  originalFilename : text
+  mediaType : text
+  sizeBytes : bigint
+  sha256 : bytea [32 bytes]
+  createdAt : timestamptz
+  updatedAt : timestamptz
+  createdBy : text
+  updatedBy : text
+}
+
+class AuditEvent <<Extend>> {
+  id : text [PK]
+  actor : text
+  organizationId : text
+  action : text
+  resourceType : text
+  resourceId : text
+  outcome : text
+  note : text [optional]
+  at : timestamp
+  --
+  requestId : text [proposed]
+  reasonCode : text [proposed, optional]
+  submissionId : uuid [proposed FK, optional]
+  submissionVersionId : uuid?
+  ledgerTxId : text?
+  jobId : uuid?
+  previousState : text?
+  resultingState : text?
+  createdAt : timestamptz [proposed]
+  updatedAt : timestamptz [proposed]
+  createdBy : text [proposed]
+  updatedBy : text [proposed]
+}
+
+class "Private document storage" as Storage <<External>> {
+  storageKey
+  PDF bytes
+}
+
+Organization "1" -- "0..*" User
+User "1" -- "0..*" UserRoleAssignment
+Role "1" -- "0..*" UserRoleAssignment
+Organization "1" -- "0..*" AssetSubmission : supplier
+Organization "1" -- "0..*" SubmissionDocument : supplier
+AssetSubmission "1" -- "1..*" SubmissionDocument : accepted PDF records
+AssetSubmission "0..1" -- "0..*" AuditEvent : optional submission reference
+SubmissionDocument ..> Storage : retrieves via storage key
+
+note right of SubmissionDocument
+  Unique (originatorOrgId, sha256).
+  Document supplier must match the submission supplier.
+  Accepted document metadata is immutable.
+  An accepted submission starts with one PDF.
+end note
+
+note bottom of AuditEvent
+  Express checks permission, validates the PDF,
+  hashes its bytes, and checks for an exact duplicate.
+
+  Accepted: store PDF privately, then commit submission,
+  document metadata, and success audit event together.
+
+  Duplicate: record DUPLICATE_FILE. Link the prior
+  submission when known. The unique constraint also
+  catches concurrent uploads of the same bytes.
+
+  Invalid PDF or storage failure: record the reason
+  against the request. A submission reference is optional.
+
+  Events are append-only. Updated fields stay fixed
+  at creation. Use the upload request as the audit
+  resource when the attempt has no submission.
+end note
+
+package "Review and source verification" {
+  class SubmissionVersion <<Proposed>> {
+    id : uuid [PK]
+    submissionId, documentId : uuid [FK]
+    version, definitionVersion : integer
+    supplierOrgId, buyerOrgId : text [FK]
+    invoiceNumber, financialYear, documentType : text
+    invoiceDate, dueDate : date
+    faceValueMinor : bigint
+    currency : text
+    attributes : jsonb
+    claimFingerprint, contentHash : bytea
+    supplierKeyId : text [FK]
+    supplierSignature : bytea
+    signedAt : timestamptz
+  }
+  class ClaimIdentity <<Proposed>> {
+    assetTypeCode : text [PK]
+    claimFingerprint : bytea [PK]
+    submissionId : uuid [FK]
+  }
+  class SigningIdentity <<Proposed>> {
+    keyId : text [PK]
+    issuerOrActorId : text
+    organizationId, userId : text? [FK]
+    purpose, algorithm, status : text
+    publicKeyOrCertificate : text
+    validFrom, validUntil? : timestamptz
+  }
+  class SignedEvidence <<Proposed>> {
+    id : uuid [PK]
+    submissionVersionId : uuid [FK]
+    kind, issuerId, format, payloadRef : text
+    keyId : text [FK]
+    payloadSha256 : bytea
+    issuedAt : timestamptz?
+    isSimulated : boolean
+  }
+  class VerificationAttempt <<Proposed>> {
+    id : uuid [PK]
+    submissionVersionId : uuid [FK]
+    jobId : uuid
+    attemptNo : integer
+    checkCode, status, reasonCode? : text
+    evidenceId : uuid? [FK]
+    startedAt, finishedAt? : timestamptz
+  }
+}
+
+package "Confirmed asset and decisions" {
+  class Asset <<Extend>> {
+    assetId : text [existing unique key]
+    submissionVersionId : uuid? [FK, unique]
+    definitionVersion : integer?
+    claimFingerprint, documentHash : bytea?
+    faceValueMinor, ledgerVersion : bigint?
+    currentValuationId : uuid? [FK]
+  }
+  class AssetAttestation <<Proposed>> {
+    id : uuid [PK]
+    assetId, signerKeyId : text [FK]
+    submissionVersionId : uuid [FK]
+    ledgerOperationId : text [FK]
+    gateCode, decision, reasonCode? : text
+    signedAt : timestamptz
+    signature, documentHash, evidenceHash? : bytea
+  }
+  class ValuationRecord <<Proposed>> {
+    id : uuid [PK]
+    assetId, signerKeyId : text [FK]
+    custodianAttestationId : uuid [FK]
+    ledgerOperationId : text [FK]
+    amountMinor : bigint
+    currency, methodCode, calculationRef? : text
+    valuedAt, signedAt : timestamptz
+    signature, calculationHash? : bytea
+  }
+  class ValuationDecision <<Proposed>> {
+    id : uuid [PK]
+    valuationId : uuid [FK, unique]
+    ledgerOperationId : text [FK]
+    signerKeyId : text [FK]
+    decision, reasonCode? : text
+    signedAt : timestamptz
+    signature : bytea
+  }
+}
+
+package "Background work and ledger tracking" {
+  class OutboxMessage <<Proposed>> {
+    id : uuid [PK]
+    jobType, subjectId, status : text
+    dedupeKey : text [unique]
+    payload : jsonb
+    attempts : integer
+    nextAttemptAt, leaseUntil? : timestamptz
+    lastErrorCode : text?
+  }
+  class BusinessTransaction <<Extend>> {
+    id : uuid value [existing text column]
+    idempotencyKey : text
+    workflowState : text
+  }
+  class LedgerTransaction <<Extend>> {
+    businessTransactionId : text [FK]
+    submissionVersionId : uuid? [FK]
+    assetId : text?
+    transactionFunction, ledgerTransactionId? : text
+    argsHash : bytea
+    attemptNo : integer
+    state, errorCode? : text
+    submittedAt, committedAt : timestamptz?
+  }
+}
+
+AssetSubmission "1" -- "0..*" SubmissionVersion
+AssetSubmission "1" -- "0..*" ClaimIdentity
+SubmissionVersion "0..*" -- "1" SubmissionDocument
+SubmissionVersion "0..*" --> "1" SigningIdentity : supplier key
+SubmissionVersion "1" -- "0..*" SignedEvidence
+SignedEvidence "0..*" --> "1" SigningIdentity : issuer key
+SubmissionVersion "1" -- "0..*" VerificationAttempt
+VerificationAttempt "0..*" --> "0..1" SignedEvidence
+SubmissionVersion "0..1" -- "0..1" Asset : confirmed registration
+Asset "1" -- "0..*" AssetAttestation
+Asset "1" -- "0..*" ValuationRecord
+AssetAttestation "1" -- "0..*" ValuationRecord : passing custodian check
+ValuationRecord "1" -- "0..1" ValuationDecision
+BusinessTransaction "1" -- "0..*" LedgerTransaction : attempts
+AssetAttestation ..> BusinessTransaction : operation
+ValuationRecord ..> BusinessTransaction : operation
+ValuationDecision ..> BusinessTransaction : operation
+OutboxMessage ..> SubmissionVersion : verification
+OutboxMessage ..> BusinessTransaction : ledger write
+
+note bottom of ValuationDecision
+  After registration, each action uses the same asset ID.
+  Tata acknowledges, Citi verifies, Citi values,
+  and SteelCo accepts or rejects that valuation.
+  Update the projection after each confirmed commit.
+  Rejection returns the workflow to SteelCo.
+end note
+
+legend bottom
+  New and extended tables use createdAt, updatedAt,
+  createdBy and updatedBy. Common audit columns are
+  omitted from the later tables for readability.
+  Existing tables show only fields relevant to this flow.
+  ? denotes an optional column.
+endlegend
+@enduml
