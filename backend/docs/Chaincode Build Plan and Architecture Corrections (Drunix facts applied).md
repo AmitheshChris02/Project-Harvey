@@ -94,11 +94,29 @@ ASSET(assetId), HOLD(assetId, holderId), HOLDBY(holderId, assetId), OFFER(assetI
 
 ### 3.6 Tier 1 function specs
 
+#### Invoice registration through confirmed commit
+
+The invoice's first ledger write is `AssetContract.RegisterAsset`. Use the draft creation, document attestation, and submission sequence in the general catalog below for workflows that require a ledger draft. For invoices, implement and test the atomic registration path in the asset build slice. The [invoice flow](planning_and_integration/invoice_flow.md) specifies the request, private proof, and result.
+
+| Public Go function | Responsibility |
+| --- | --- |
+| `AssetContract.RegisterAsset` | Authorize the submitter before returning any cached result. Resolve the active definition and admitted parties. Check the supplier approval, issuer trust, proof signature, and matching fields using the definition's evidence rules. For GST invoices, derive the fingerprint from supplier GSTIN, financial year, document type, and document number and extract the IRN from signed evidence. |
+| `QueryContract.ReadAsset` | Return confirmed asset state under the channel's access policy. |
+| `QueryContract.ReadRegistrationResult` | Allow the original submitter or an authorized operator to recover the committed result within its operation scope. |
+| `IdentityContract.RegisterParticipantSigningKey` | An authorized administrator binds a key to a participant, signer, and signing purpose after verifying proof of possession. |
+| `GovernanceContract.RegisterIssuerKey` | Governance binds an issuer key to approved evidence formats and asset types. Support revocation and rotation for both key registries, preserving historical key IDs. |
+
+Use §3.2's repository-root Go module. Place Gateway entry points in `contract/`, request and result types in `model/`, authority checks in `authz/`, deterministic signature and evidence checks in `engine/`, and all composite-key constructors in `keys/`. Express obtains external evidence before calling the Gateway.
+
+For registration, read `ASSET(assetId)`, `CLAIM(typeCode, fingerprint)`, and `EXTREF(sourceNamespace, verifiedReference)` before writing. For a GST IRN, use the common GST IRN namespace across approved portals. Write these records plus `IDEM(submitterScope, operationId)` in one transaction. Bind the retry entry to a digest covering the request and proof references. Return the saved result for an identical retry and reject a different payload under the same ID.
+
+Test altered signed fields, changed PDF hashes, unauthorized or revoked keys, replay, and concurrent registration of the same claim on the pinned network. Verify private proof delivery to the intended endorsers and settle canonical signing bytes before freezing the function signature.
+
 Caller is a desk or role resolved from `IdentityRecord`. Each row names the main preconditions and the state written.
 
 | Contract.Function | Caller | Preconditions | Writes | Main errors |
 | --- | --- | --- | --- | --- |
-| IdentityContract.BootstrapGovernance | any, once | no governance identity exists, bootstrap flag on | IDENT | ERR\_ALREADY\_EXISTS |
+| IdentityContract.BootstrapGovernance | preconfigured deployment identity, once | verify configured identity, no governance identity exists, bootstrap flag on | IDENT | ERR\_ALREADY\_EXISTS |
 | IdentityContract.RegisterIdentity | governance | desk conflict rule: not two of VERIFICATION, VALUATION, PURCHASE | IDENT | ERR\_DESK\_CONFLICT |
 | IdentityContract.SuspendIdentity | governance | record exists | IDENT status | ERR\_NOT\_FOUND |
 | ApprovalContract.Approve | roles allowed for the kind | subject exists, approver not creator, not already approved by caller | APPR | ERR\_MAKER\_CHECKER |

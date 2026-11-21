@@ -245,6 +245,8 @@ All keys are built only in `keys/keys.go`. Reads are by key or by bounded compos
 | Object | Composite key | Range scan we allow |
 | --- | --- | --- |
 | Asset | `ASSET~assetId` | none |
+| Registered claim | `CLAIM~typeCode~fingerprint` | Direct lookup of the asset ID |
+| Verified external reference | `EXTREF~sourceNamespace~verifiedReference` | Direct lookup, using one GST IRN namespace across approved portals |
 | Holding | `HOLD~assetId~holderId` | all holders of an asset (for snapshots, closing) |
 | Holder index | `HOLDBY~holderId~assetId` | all assets held by a participant (portfolio) |
 | Offering | `OFFER~assetId~offeringId` | offerings of an asset |
@@ -260,7 +262,7 @@ All keys are built only in `keys/keys.go`. Reads are by key or by bounded compos
 | Active definition pointer | `DEFACTIVE~typeCode` | none |
 | Participant | `PART~participantId` | none |
 | Market halt | `HALT~scope~target` | active halts |
-| Idempotency | `IDEM~clientKey` | none |
+| Idempotency | `IDEM~submitterScope~operationId` for invoice registration | Direct lookup of the request digest and committed result |
 
 Contention note: any key written by many concurrent transactions will cause validation conflicts. The Asset record holds only slowly changing state. Per-holder balances live in separate Holding keys so two investors buying different assets, or different holders of the same asset, rarely conflict. Reservation and allocation of the same units are intentionally serialized through the Offering's available-units counter, and the backend must retry on conflict.
 
@@ -350,7 +352,8 @@ This table is the source for `ledger-contract/functions.json`. Exact argument sc
 
 | Function | Caller | Preconditions | Effect | Event |
 | --- | --- | --- | --- | --- |
-| CreateAsset | originator | Active definition, attributes hash, fingerprint not already present | Asset in DRAFT; duplicate fingerprint rejected | AssetCreated |
+| AssetContract.RegisterAsset | authorized registration service | Active definition, admitted parties, valid supplier approval, trusted issuer evidence matching the claim, unique asset ID, claim fingerprint and verified external reference | Atomically register the invoice, anchor the document hash, reserve both unique references and save the retry result | AssetRegistered (proposed) |
+| CreateAsset | originator | Draft-first asset workflow, active definition, attributes hash, fingerprint not already present | Asset in DRAFT; duplicate fingerprint rejected | AssetCreated |
 | AttestDocumentHash | originator | Asset DRAFT or SUBMITTED | Record docHash attestation | DocumentAnchored |
 | SubmitAsset | originator | Required docs anchored | Move to SUBMITTED | AssetSubmitted |
 | RecordVerification | per gate role or desk | Gate is next in pipeline, document hash re-checked | Attestation; when all blocking gates pass the asset becomes VERIFIED | GateRecorded, AssetVerified |
@@ -361,7 +364,8 @@ This table is the source for `ledger-contract/functions.json`. Exact argument sc
 
 | Function | Caller | Effect | Event |
 | --- | --- | --- | --- |
-| AnchorValuation | valuation desk, maker and checker | Record price inputs hash and result for a validity window. The ledger does not recompute the price, it verifies the arithmetic (unit price times units equals asset value within one unit of rounding) and the signers | ValuationAnchored |
+| AnchorValuation | authorized valuation desk, with maker/checker where the asset definition requires it | For the invoice flow, record Citi's final amount and currency on Drunix, subject to channel visibility approval, and await the supplier's decision. For unit-priced offerings, also validate unit arithmetic and the applicable validity window | ValuationAnchored |
+| RecordValuationDecision | authorized originator | Record signed acceptance or rejection against the current pending valuation and asset version. Acceptance permits the next workflow. Rejection returns the invoice workflow to the supplier and preserves ownership and history | ValuationDecisionRecorded |
 | FreezeSplit | originator | Validate the chosen split against the definition and divisibility rules; set totalUnits and unitFacePaise | SplitFrozen |
 | OpenOffering | current whole holder | Requires a valid unexpired valuation for PUBLIC; price must equal the anchored unit price; validates mode, retention, classes | OfferingOpened |
 | ReserveUnits | eligible participant | Checks eligibility class, lot size, per-holder cap, available units, offering window, halt state; decrements availableUnits; binds a holdRef | UnitsReserved |
@@ -509,7 +513,7 @@ Gate strategy contract: `evaluate(asset, evidence) -> { outcome, reason }`. A ga
 | PaymentPort | `placeHold(accountRef, amountPaise, reference, idemKey)`, `releaseHold(holdId)`, `captureHold(holdId, beneficiaryRef)`, `transfer(from, to, amountPaise, reference, idemKey)`, `submitPayoutBatch(items[])`, `getStatus(reference)`, `getCollectionReceipts(since)` | Double-entry virtual account book in PostgreSQL (`VirtualAccount`, `LedgerEntry`). Failure injection by config: insufficient funds, timeout, partial batch, reversal after payout |
 | KycPort | `verifyParticipant(profile) -> status, class`, `screenSanctions(profile)` | Rule-based on test inputs; configurable rejects |
 | RatingPort | `getObligorGrade(obligorRef) -> grade, spreadBps` | Lookup table of grades |
-| EInvoicePort | `verifyInvoice(irn or fingerprint) -> found, matches` | Deterministic by test data |
+| EInvoicePort | Obtain or extract issuer-signed invoice evidence for comparison with the submitted claim. The exact interface is open. | Returns signed demo evidence from a mock issuer, with deterministic match, mismatch, and temporary failure cases |
 | DocumentStorePort | `put(file) -> uri, hash`, `get(uri)`, `verifyHash(uri, hash)` | Local disk or S3-compatible, same interface |
 | ClockPort | `now()`, `advance(duration)` (demo only) | Controllable clock stored in PostgreSQL so every process sees the same time |
 | LedgerPort | One method per catalog function, see 4.5 | Drunix adapter, or in-memory adapter for fast tests |
@@ -631,17 +635,20 @@ Owner tags: **L** = ledger is authoritative and PostgreSQL holds a projection; *
 | Entity | Key fields | Owner | Notes |
 | --- | --- | --- | --- |
 | AssetTypeDefinition | id, typeCode, version, status (DRAFT, APPROVED, ACTIVE, DEPRECATED), definitionJson, definitionHash, legalWrapperRef, approvals | L, projected to P | Seeded as data for INVOICE and MUNICIPAL\_BOND |
+| AssetSubmission | id, originatorOrgId, assetTypeCode, status, audit columns | P | Tracks invoice intake before ledger registration. Later revisions will define submission versions and the link to the confirmed asset |
+| SubmissionDocument | id, submissionId, originatorOrgId, storageKey, originalFilename, mediaType, sizeBytes, sha256, audit columns | P metadata, O file | Unique on supplier and file hash. See the [invoice upload UML](planning_and_integration/invoice_upload.puml) |
 | Asset | id, typeCode, definitionVersion, state, originatorId, obligorId, faceValuePaise, currency, totalUnits, unitFacePaise, issueDate, maturityDate, docHash, fingerprint, typeAttributes (JSONB), attributesHash, retainedUnits, splitFrozen | L core fields, P for typeAttributes | The single asset table. Replaces InvoiceDetail and BondDetail |
 | Holding | assetId, holderId, units, pledgedUnits, reservedUnits | L | Replaces BondHolding. Whole invoice is one row with units = 1 |
 | AssetDocument | id, assetId, kind, uri, sha256, uploadedBy, verifiedAt | O with hash on L | Existing model, hash check added |
-| VerificationGate | id, assetId, gateCode, status, attestorId, evidenceRef, ledgerTxId | L attestation, P workflow | One row per gate in the pipeline |
+| VerificationGate | id, assetId, gateCode, status, attestorId, evidenceRef, ledgerTxId | L attestation, P workflow | One row per post-registration gate. Track the invoice source check against its submission version before registration |
 | Milestone | id, assetId, seq, description, amountPaise, status, certifierId, evidenceRef | P, status attested on L | Used by definitions that include milestone release (bonds) |
 
 ### 5.3 Valuation and offering
 
 | Entity | Key fields | Owner | Notes |
 | --- | --- | --- | --- |
-| ValuationRecord | id, assetId, inputsJson, inputsHash, discountRateBps, assetValuePaise, unitPricePaise, validFrom, validUntil, makerId, checkerId, status | P with hash anchored on L | Valuation desk output |
+| ValuationRecord | id, assetId, custodianAttestationId, amountMinor, currency, valuedAt, methodCode, signerKeyId, signature, calculationRef or calculationHash, ledgerOperationId | P workflow and private calculation; final invoice amount and currency anchored on L subject to channel visibility approval | The asset definition can also require maker/checker approvals, unit pricing, and a validity window where applicable |
+| ValuationDecision | id, valuationId (unique), decision, reasonCode, signerKeyId, signedAt, signature, ledgerOperationId | L decision, projected to P | One supplier decision per valuation. See the [invoice flow plan](planning_and_integration/invoice_flow.md) for columns and payloads |
 | ReferenceValue | assetId, asOfDate, valuePaise, bandBps | P | Daily, drives secondary price band |
 | Offering | id, assetId, mode, status, unitPricePaise, totalOfferedUnits, availableUnits, minFundingUnits, allocationRule, opensAt, closesAt, eligibleClasses, perHolderCapUnits, valuationId | L core, P detail | One engine for all modes |
 | OfferingInvite | offeringId, participantId, status | P | Mode B and C invited institutions |
@@ -687,7 +694,7 @@ Owner tags: **L** = ledger is authoritative and PostgreSQL holds a projection; *
 | OutboxMessage | id, topic, payload, status, attempts, nextAttemptAt, lockedBy | P | Transactional outbox |
 | EventCheckpoint | listenerId, blockNumber, eventIndex, updatedAt | P | Event listener resume point |
 | ClockState | id, offsetSeconds, mode | P | Controllable demo clock |
-| AuditEvent | existing | P | Add repository and query endpoints |
+| AuditEvent | existing, plus upload request ID, optional reason code and submission reference, and audit columns | P | Append-only. Upload failures can be recorded before a submission exists |
 
 ### 5.7 Constraints that must exist as database constraints, not only code
 
@@ -866,13 +873,19 @@ Seed data: INVOICE and MUNICIPAL\_BOND definitions are inserted by a seed script
 
 ### 7.3 Origination, document hashing and the verification pipeline
 
-**Trigger:** SteelCo creates an invoice, or Chennai creates a bond. Same route.
+**Invoice intake:** SteelCo uploads the PDF into private storage and Harvey creates a PostgreSQL submission and document record. Harvey checks the exact file hash, extracts the invoice fields, checks the underlying claim fingerprint, and captures SteelCo's signature on the reviewed submission. The PostgreSQL outbox worker then obtains or extracts signed source evidence for that submission version. A successful match queues Drunix registration. Chaincode verifies the approved issuer's signature and checks that the signed particulars match the claim. The evidence format and issuer key configuration remain open for function-level design.
+
+The worker calls `AssetContract.RegisterAsset` with a stable operation ID. Chaincode recomputes the fingerprint from supplier GSTIN, financial year, document type and document number and extracts the IRN from the verified source evidence. It reads all uniqueness keys before writing the registration. An authorized retry with the same request digest recovers the original result. A different payload under the same operation ID is rejected.
+
+After a confirmed commit, Harvey creates the registered asset projection and shows **Registered · Awaiting Tata acknowledgement**. For an uncertain outcome, check commit status and use `QueryContract.ReadRegistrationResult` for a scoped lookup. `QueryContract.ReadAsset` returns the confirmed asset. Participant signing keys and issuer trust are administered through `IdentityContract.RegisterParticipantSigningKey` and `GovernanceContract.RegisterIssuerKey`. The exact signing bytes and private proof delivery on the pinned Drunix version still require confirmation. The post-registration pipeline begins at step 6 below. See the [invoice flow plan](planning_and_integration/invoice_flow.md) and [Go chaincode planner, §3.6](Chaincode%20Build%20Plan%20and%20Architecture%20Corrections%20%28Drunix%20facts%20applied%29.md).
+
+**Bond origination:** Chennai creates a bond using the sequence below.
 
 | Step | Layer and function | Detail |
 | --- | --- | --- |
 | 1 | `POST /assets` then `asset.service.create` | Loads the active definition; `attribute.validator` validates typeAttributes; computes attributesHash and the canonical fingerprint |
 | 2 | `asset.repository.findByFingerprint` | If an asset with the same fingerprint exists for the originator, reject (first line of duplicate defence) |
-| 3 | `POST /assets/:id/documents` then `asset.service.uploadDocument` | DocumentStorePort stores file and returns hash. Optional `EInvoicePort.verifyInvoice` for invoices |
+| 3 | `POST /assets/:id/documents` then `asset.service.uploadDocument` | DocumentStorePort stores the file and returns its hash |
 | 4 | `ledger.createAsset`, `ledger.attestDocumentHash` | Ledger rejects a duplicate fingerprint globally (second and authoritative defence) |
 | 5 | `POST /assets/:id/submit` then `asset.service.submit` then `ledger.submitAsset` | State SUBMITTED |
 | 6 | `verification.service.runPipeline` | Reads pipeline from the definition and creates VerificationGate rows in order |
@@ -886,7 +899,11 @@ Failures: document hash mismatch (ERR\_DOC\_HASH\_MISMATCH, asset blocked, Discr
 
 ### 7.4 Valuation (custodian-set price)
 
-**Trigger:** asset is VERIFIED and the owner requests distribution.
+**Invoice trigger:** Tata's acknowledgement and Citi's custodian verification have both committed. Harvey opens a valuation task for Citi. The authorized valuation desk signs the final valuation. Once the Drunix commit is confirmed, Harvey updates PostgreSQL and shows **Awaiting SteelCo decision**. The valuation amount and currency are tracked separately from invoice face value. Supporting calculations stay private.
+
+SteelCo signs acceptance or rejection of that exact valuation. Harvey submits the decision to Drunix and advances the UI after confirmed commit. Acceptance permits the next workflow. Rejection returns the workflow to SteelCo, preserving the registered invoice, its ownership, and the rejected valuation in its history. The invoice payloads and tracking records are specified in the [invoice flow plan](planning_and_integration/invoice_flow.md).
+
+**Distribution valuation:** The sequence below applies when a verified asset's owner requests distribution under a definition that requires maker/checker approval and unit pricing.
 
 | Step | Layer and function | Detail |
 | --- | --- | --- |
@@ -896,7 +913,7 @@ Failures: document hash mismatch (ERR\_DOC\_HASH\_MISMATCH, asset blocked, Discr
 | 4 | `ledger.anchorValuation` | Ledger checks signers, arithmetic and validity window |
 | 5 | Event `ValuationAnchored` | Projection sets status ACTIVE with validUntil |
 
-Owner actions: accept the valuation (continue to split), decline (asset stays VERIFIED), or request one re-valuation if inputs changed (`valuation.service.requestRevaluation`). The owner cannot edit any number.
+For a distribution workflow, the owner can accept the valuation, decline it, or request one re-valuation if inputs changed (`valuation.service.requestRevaluation`). The valuation amount is set by the valuation desk.
 
 Failures: valuation expires before the offering opens (re-valuation required), obligor downgrade between proposal and approval (proposal invalidated), same identity as maker and checker (ERR\_MAKER\_CHECKER).
 
