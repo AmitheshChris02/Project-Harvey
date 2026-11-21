@@ -13,7 +13,7 @@ box "Drunix network" #F0FDF4
   participant "Validation\nService" as VS
   participant "Committing Peer\n(MVCC + commit)" as CP
 end box
-participant "Event listener +\nprojection updater" as EVT
+participant "Event listener\n(optional)" as EVT
 
 SVC -> DB : one DB transaction:\nbusiness status change +\nLedgerTransaction(INTENT) + OutboxMessage
 SVC --> SVC : respond pending to caller\n(never "completed" yet)
@@ -29,12 +29,16 @@ CP -> VS : check endorsement policy and signatures
 VS --> CP : valid / invalid
 CP -> CP : MVCC check, commit valid writes
 GW -> DB : LedgerTransaction SUBMITTED (ledger tx id)
+GW -> LP : commit status request (LP forwards to CP)
 
 alt commit status VALID
   GW -> DB : COMMITTED (block number)
-  CP --> EVT : chaincode event
-  EVT -> DB : update projection, checkpoint(block, index)
-  EVT -> SVC : advance workflow (next step)
+  GW -> SVC : result payload (getResult)
+  SVC -> DB : projection from result, advance workflow
+  opt optional event listener enabled
+    CP --> EVT : chaincode event (CP endpoint, to be verified)
+    EVT -> DB : update projection, checkpoint(block, index)
+  end
 else INVALID with MVCC conflict
   GW -> DB : INVALID(conflict)
   GW -> DB : back to INTENT, bounded retry\nwith a fresh read, same idempotency key
@@ -49,8 +53,9 @@ else timeout or connection loss
 end
 
 note over EVT
-  Listener reconnects with backoff and resumes from the checkpoint.
-  Events are deduplicated by (tx id, event index).
+  Optional listener: reconnects with backoff, resumes from the checkpoint,
+  deduplicates by (tx id, event index). Not needed for correctness
+  because the backend is the single writer.
   A duplicate submission is harmless: chaincode IDEM~ guard.
 end note
 @enduml

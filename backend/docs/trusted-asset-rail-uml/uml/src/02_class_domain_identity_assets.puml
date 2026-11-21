@@ -54,6 +54,9 @@ package "Identity and Access" {
     id : UUID
     participantId : UUID
     identityKey : string
+    enrollmentId : string
+    clientId : string
+    registeredOnLedger : bool
     mspLabel : string
     certFingerprint : string
     attributes : json

@@ -64,9 +64,12 @@ else ok
   SVC -> DB : insert UserDesk
 end
 
-SVC -> CA : enrol identity with role + desk attributes
+SVC -> CA : fabric-ca-client register + enroll (infra script)
 CA --> SVC : certificate + key (identities folder)
-SVC -> DB : insert SigningIdentity (fingerprint, attributes)
+SVC -> DB : insert SigningIdentity (enrollmentId, clientId, fingerprint)
+SVC -> GW : registerIdentity(clientId, mspId, roles, desks)
+GW -> CC : RegisterIdentity (governance only, desk conflict checked)
+CC --> GW : committed, registeredOnLedger = true
 note over SVC, CA
   The participant cannot transact until the signing identity exists.
   If enrolment fails the retry job keeps the participant in a pending state.

@@ -207,6 +207,11 @@ LedgerTransaction "1" <-- "0..1" OutboxMessage : drives submit
 LedgerTransaction ..> EventCheckpoint : events resume from
 AuditEvent ..> LedgerTransaction : references
 
+note right of EventCheckpoint
+  Used only if the optional event listener is enabled.
+  Projections are driven by the commit result.
+end note
+
 note bottom of PayoutItem
   Rounding rule: round down per holder to the paisa.
   The residual stays on the entitlement and rolls to the next cycle.

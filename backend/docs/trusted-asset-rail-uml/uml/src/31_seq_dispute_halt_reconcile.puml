@@ -47,7 +47,7 @@ SVC -> DB : GovernanceAction logged
 
 == Nightly reconciliation ==
 REC -> RS : compareAssets
-RS -> GW : readAsset(each) / getAssetHistory
+RS -> GW : readAsset(each)
 RS -> DB : compare state and version with projection
 REC -> RS : compareHoldings
 RS -> GW : listHoldingsByAsset

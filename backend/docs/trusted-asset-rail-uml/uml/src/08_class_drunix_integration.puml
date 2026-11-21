@@ -14,7 +14,9 @@ package "integrations/drunix" {
   class DrunixConfig <<Config>> {
     channel
     chaincodeName
-    peerEndpoint
+    peerEndpoint = LP localhost:7051
+    peerHostAlias = peer0.org1.example.com
+    eventPeerEndpoint = CP (optional)
     tlsRootPath
     mspMap
     timeouts
@@ -33,7 +35,8 @@ package "integrations/drunix" {
   class ContractClient {
     evaluate(fn, args, identity) : Result
     submitAsync(fn, args, identity, opts) : SubmittedTx
-    waitForCommit(tx) : CommitStatus
+    getResult(tx) : Payload
+    getCommitStatus(tx) : CommitStatus
   }
   class ErrorMapper {
     mapLedgerError(err) : AppError
@@ -44,7 +47,7 @@ package "integrations/drunix" {
     confirm(id) : LedgerTxState
     resolveUnknown(id)
   }
-  class EventListener {
+  class EventListener <<Optional>> {
     -checkpoint : EventCheckpoint
     startListener()
     handleEvent(evt)
@@ -61,6 +64,11 @@ package "integrations/drunix" {
       activateDefinition()
       upsertParticipant()
       setMarketHalt()
+    }
+    class IdentityContract {
+      bootstrapGovernance()
+      registerIdentity()
+      suspendIdentity()
     }
     class AssetContract {
       createAsset()
@@ -104,7 +112,6 @@ package "integrations/drunix" {
       listHoldingsByAsset()
       listHoldingsByHolder()
       readSnapshot()
-      getAssetHistory()
     }
   }
 }
@@ -116,12 +123,14 @@ class ContractSpec <<Config>> {
   events.json
   errors.json
 }
-class ProjectionUpdater {
-  applyEvent(evt)
+class ResultProjector {
+  applyResult(txResult)
+  applyEvent(evt) : optional
 }
 class ReconciliationService
 
 LedgerPort <|.. DrunixLedgerAdapter
+DrunixLedgerAdapter --> IdentityContract
 DrunixLedgerAdapter --> GovernanceContract
 DrunixLedgerAdapter --> AssetContract
 DrunixLedgerAdapter --> OfferingContract
@@ -131,6 +140,7 @@ DrunixLedgerAdapter --> ServicingContract
 DrunixLedgerAdapter --> QueryContract
 DrunixLedgerAdapter --> TransactionTracker
 
+IdentityContract ..> ContractClient
 GovernanceContract ..> ContractClient
 AssetContract ..> ContractClient
 OfferingContract ..> ContractClient
@@ -147,8 +157,13 @@ IdentityStore --> DrunixConfig
 OutboxWorker --> ContractClient
 OutboxWorker --> TransactionTracker
 EventListener --> GatewayPool
-EventListener --> ProjectionUpdater
+EventListener ..> ResultProjector : optional
+TransactionTracker --> ResultProjector : commit result
 ReconciliationService ..> QueryContract
 ContractSpec ..> ErrorMapper : error codes
 ContractSpec ..> AssetContract : signatures checked by contract test
+note right of GatewayPool
+  Contract handle = getContract(chaincodeName, contractName).
+  One pooled client per signing identity.
+end note
 @enduml

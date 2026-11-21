@@ -33,13 +33,17 @@ node "Simulated external systems  (replaceable adapters)" as SIM {
   component "Simulated KYC,\nrating, e-invoice" as SKYC
 }
 
-node "Drunix test network  (WSL2 + Docker)" as DRX {
-  component "Org1MSP = CitiMSP\nLite Peer, Committing Peer,\nValidation Service" as ORG1
-  component "Org2MSP = MarketParticipantMSP\nLite Peer, Committing Peer,\nValidation Service" as ORG2
-  component "Raft Orderer" as ORD
-  component "trusted-asset chaincode\n(Go)" as CC
-  database "YugabyteDB\nworld state" as YB
-  database "KeyDB\ntransient data" as KDB
+node "Drunix test network  (WSL2 + Docker, Docker Engine 28 or lower)" as DRX {
+  component "Org1 Lite Peer  lp1.org1  :7051\nsimulate + endorse, no local ledger" as LP1
+  component "Org1 Committing Peer  cp.org1  :7061\nMVCC + commit" as CP1
+  component "Org1 Validation Service  vs1.org1  :7071" as VS1
+  component "Org2 Lite Peer  lp1.org2  :9051" as LP2
+  component "Org2 Committing Peer  cp.org2  :9061" as CP2
+  component "Org2 Validation Service  vs1.org2  :9071" as VS2
+  component "Raft Orderer\norderer.example.com  :7050" as ORD
+  component "trusted-asset chaincode\n(Go, deployed with deployCC)" as CC
+  database "YugabyteDB x2\nyugabyte-org1, yugabyte-org2\nworld state" as YB
+  database "KeyDB x2\ntransient data" as KDB
 }
 
 ORIG --> UI
@@ -58,16 +62,20 @@ PORTS --> OBJ
 PORTS --> GW : LedgerPort
 WORK --> SVC
 WORK --> GW
-GW --> ORG1 : gRPC Gateway\n(signed by backend identity)
-GW --> ORG2
-ORG1 --> ORD
-ORG2 --> ORD
-ORG1 ..> CC
-ORG2 ..> CC
-ORG1 --> YB
-ORG2 --> YB
-ORG1 --> KDB
-GW ..> WORK : commit events
+GW --> LP1 : gRPC Gateway  localhost:7051\nsubmitAsync, getResult, getStatus\n(signed by backend identity)
+LP1 --> LP2 : endorsement request\n(both orgs endorse)
+LP1 --> ORD : endorsed tx
+LP2 --> ORD
+ORD --> CP1
+ORD --> CP2
+CP1 --> VS1 : policy check
+CP2 --> VS2
+LP1 ..> CC
+LP2 ..> CC
+CP1 --> YB
+CP2 --> YB
+LP1 --> KDB
+GW ..> WORK : commit results\n(chaincode events optional)
 
 note bottom of PG
   PostgreSQL and Drunix never share one ACID transaction.

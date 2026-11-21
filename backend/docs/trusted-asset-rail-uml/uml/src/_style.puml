@@ -107,3 +107,9 @@ skinparam swimlane {
   BorderColor #94A3B8
   TitleFontStyle bold
 }
+
+' Optional components (stereotype Optional) get a muted look
+skinparam class {
+  BackgroundColor<<Optional>> #F1F5F9
+  BorderColor<<Optional>> #94A3B8
+}

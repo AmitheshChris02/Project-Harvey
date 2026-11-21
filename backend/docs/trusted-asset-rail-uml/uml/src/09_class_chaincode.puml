@@ -12,18 +12,31 @@ legend bottom
 endlegend
 
 package "authz" {
-  class Identity {
-    mspId()
-    attribute(name)
-    desk()
-    role()
-    isAdmitted()
+  interface IdentityProvider {
+    mspId() : string
+    clientId() : string
+    roles() : string[]
+    desks() : DeskCode[]
+  }
+  class RegistryIdentityProvider {
+    loads IdentityRecord by IDENT key
+  }
+  class CertAttrIdentityProvider <<Optional>> {
+    reads certificate attributes
+    only if the spike proves support
   }
   class Policy {
     allowed(fn, identity) : bool
     deskConflict(identity) : bool
     selfDealing(attestor, buyer) : bool
     makerChecker(maker, checker) : bool
+  }
+  class Guard {
+    1 idempotency key
+    2 identity admitted
+    3 role and desk
+    4 halt (market functions)
+    5 state machine
   }
 }
 
@@ -120,7 +133,14 @@ package "contract" {
     ReadSnapshot()
     ReadEntitlements()
     ReadDefinition()
-    GetAssetHistory()
+  }
+  class IdentityContract {
+    BootstrapGovernance()
+    RegisterIdentity()
+    SuspendIdentity()
+  }
+  class ApprovalContract {
+    Approve()
   }
   class IdempotencyGuard {
     check(clientKey)
@@ -203,6 +223,13 @@ package "model (world state)" {
     strategyKeys
     activeFlag
   }
+  class IdentityRecord <<Ledger>> {
+    mspId
+    clientId
+    roles
+    desks
+    status
+  }
   class HaltState <<Ledger>> {
     scope
     target
@@ -212,6 +239,14 @@ package "model (world state)" {
 
 class Events {
   emit(name, payload)
+  one envelope per transaction
+}
+
+class WriteResult {
+  id
+  newState
+  keysChanged
+  txTimestamp
 }
 
 GovernanceContract ..> Policy
@@ -221,7 +256,18 @@ OfferingContract ..> Policy
 SettlementContract ..> Policy
 PledgeContract ..> Policy
 ServicingContract ..> Policy
-Policy ..> Identity
+Policy ..> IdentityProvider
+RegistryIdentityProvider ..|> IdentityProvider
+CertAttrIdentityProvider ..|> IdentityProvider
+RegistryIdentityProvider ..> IdentityRecord
+Guard ..> Policy
+IdentityContract ..> Guard
+ApprovalContract ..> Guard
+IdentityContract --> IdentityRecord
+AssetContract ..> WriteResult : every write returns
+OfferingContract ..> WriteResult
+SettlementContract ..> WriteResult
+ServicingContract ..> WriteResult
 
 AssetContract ..> Lifecycle
 AssetContract ..> Pipeline
