@@ -185,6 +185,83 @@ For signed actions, agree on canonical bytes and bind the signature to the chann
 
 The registration proof is a separate logical payload for authorized endorsers. Use a private delivery mechanism supported by the target Drunix version if the raw evidence is restricted. Avoid placing the full GST evidence or private PDF in ordinary channel arguments. Confirm which organizations may see the valuation amount before using the shared amount fields. The channel's committing peers store the resulting shared registration, attestations, valuations and decisions against the same asset ID.
 
+## Go chaincode implementation plan through registration
+
+The module root is `chaincode/trusted-asset/` at the repository root. The following filenames and signatures specify the planned invoice registration implementation. Upload, extraction, source lookup, and commit polling run in the backend. Post-registration actions have their own payloads above.
+
+### Files and types
+
+| Path under the module root | Contents |
+| --- | --- |
+| `go.mod`, `main.go` | Module `trustedasset`. `func main()` constructs and starts the chaincode with the asset, identity, governance, approval and query contracts. It has no return value. |
+| `model/registration.go` | `RegisterAssetRequest` matches the public registration payload above. `RegistrationProof` matches its private proof payload. `RegistrationReceipt` stores the request digest and original `WriteResult`. |
+| `model/asset.go`, `model/definition.go`, `model/control.go` | Ledger types `Asset`, `AssetTypeDefinition` and `ParticipantRecord`. The active definition selects the claim identity rule, acceptable issuer evidence and initial state. |
+| `model/identity.go` | `Caller`, `SigningKey`, `ParticipantKeyRequest`, `IssuerKeyRequest` and `RevokeKeyRequest`. Key requests identify the principal, key ID, algorithm, public key, permitted purpose and validity window. Participant enrollment also carries proof of possession. Revocation identifies the key and reason. |
+| `model/evidence.go` | `VerifiedInvoiceEvidence` holds authenticated supplier GSTIN, payer GSTIN, document type, number, financial year, IRN and the particulars covered by the signed format. `ClaimIdentity` holds fingerprint, external reference namespace and reference. |
+| `model/result.go` | `WriteResult` carries operation ID, asset ID where applicable, application ledger version, state and record ID. `RegistrationLookup` carries `Found bool` and optional `Result *WriteResult`. |
+| `contract/asset.go`, `contract/identity.go`, `contract/governance.go`, `contract/query.go` | Public Gateway methods listed below. Governance and identity setup reuse the planner's participant admission, identity enrollment, and definition activation functions. |
+| `contract/idempotency.go`, `keys/keys.go`, `events/events.go` | Scoped replay handling, composite-key construction and event emission. |
+| `authz/identity.go`, `authz/policy.go` | Resolve the authenticated Drunix caller and enforce registration authority. |
+| `engine/registration.go`, `engine/evidence.go` | Deterministic checks for signed submissions, source evidence, and claim identity. |
+| `tests/registration_test.go`, `tests/registration_network_test.go` | Table-driven signature, duplicate, authorization and retry cases. Network cases cover simultaneous claims, endorsement privacy and confirmed commit outcomes. |
+
+### Public contract signatures
+
+In these signatures `Context` is a Go type alias for `contractapi.TransactionContextInterface` from the v2 Fabric Contract API. Declare the alias in `contract/context.go`. Request structs are single JSON arguments. JSON field names follow the payloads above. Accept monetary minor units as decimal strings on the wire and validate them before conversion to `int64`.
+
+```go
+// contract/asset.go
+func (c *AssetContract) RegisterAsset(ctx Context, req model.RegisterAssetRequest) (*model.WriteResult, error)
+
+// contract/query.go
+func (c *QueryContract) ReadAsset(ctx Context, assetID string) (*model.Asset, error)
+func (c *QueryContract) ReadRegistrationResult(ctx Context, req model.RegistrationLookupRequest) (*model.RegistrationLookup, error)
+
+// contract/identity.go
+func (c *IdentityContract) RegisterParticipantSigningKey(ctx Context, req model.ParticipantKeyRequest) (*model.WriteResult, error)
+func (c *IdentityContract) RevokeParticipantSigningKey(ctx Context, req model.RevokeKeyRequest) (*model.WriteResult, error)
+
+// contract/governance.go
+func (c *GovernanceContract) RegisterIssuerKey(ctx Context, req model.IssuerKeyRequest) (*model.WriteResult, error)
+func (c *GovernanceContract) RevokeIssuerKey(ctx Context, req model.RevokeKeyRequest) (*model.WriteResult, error)
+```
+
+Define `RegistrationLookupRequest` in `model/registration.go` with submitter scope and operation ID. Authorize access to that scope before returning a receipt. A missing authorized lookup returns `Found: false`. A failed write returns a nil result and a stable contract error. A successful write returns a **proposed** result during endorsement. Express waits for valid commit status before publishing the registered state. Rotation enrolls a new key ID and retains the old key's history.
+
+### Registration internals and return types
+
+The following package-local responsibilities form the body of `RegisterAsset`. In the cross-package signatures below, `TxContext` denotes the full `contractapi.TransactionContextInterface` type. Use the SDK type directly outside the contract package.
+
+```go
+// authz/identity.go and authz/policy.go
+func ResolveCaller(ctx TxContext) (model.Caller, error)
+func RequireRegistration(caller model.Caller, originatorID string) error
+
+// contract/idempotency.go
+func readReceipt(ctx Context, scope, operationID string) (*model.RegistrationReceipt, error)
+
+// contract/asset.go
+func readRegistrationProof(ctx Context) (model.RegistrationProof, error)
+func ensureRegistrationKeysFree(ctx Context, assetID string, claim model.ClaimIdentity, typeCode string) error
+func writeRegistration(ctx Context, asset model.Asset, claim model.ClaimIdentity, scope string, receipt model.RegistrationReceipt) error
+
+// engine/evidence.go
+func VerifySupplierApproval(req model.RegisterAssetRequest, proof model.RegistrationProof, key model.SigningKey, channelID string, at time.Time) error
+func VerifyGSTInvoiceEvidence(raw []byte, key model.SigningKey, at time.Time) (model.VerifiedInvoiceEvidence, error)
+
+// engine/registration.go
+func MatchInvoice(req model.RegisterAssetRequest, proof model.RegistrationProof, evidence model.VerifiedInvoiceEvidence, definition model.AssetTypeDefinition) (model.ClaimIdentity, error)
+
+// keys/keys.go and events/events.go
+func Composite(ctx TxContext, objectType string, parts ...string) (string, error)
+func EmitAssetRegistered(ctx TxContext, result model.WriteResult) error
+```
+
+1. Resolve and authorize the caller. Bind the scoped operation ID to a digest of the request and its proof references. For an identical replay, return the stored result. Reject reuse with different content.
+2. Load the active definition, admitted participants and approved signer and issuer keys from ledger state. Read the private proof from the authorized proposal input. Verify the supplier's signed action and the issuer's original signature using the transaction timestamp and applicable key policy.
+3. Match the authenticated particulars against the reviewed submission. Recompute its hashes and derive the claim fingerprint and verified external reference. Reject a mismatch before producing any state changes.
+4. Read all three uniqueness keys. Stage the asset, claim lookup, external-reference lookup and operation receipt together and emit one event. Propagate any read, write or event error. Concurrent registrations that observed the same absent key are resolved at commit validation.
+
 ## Decisions for later revisions
 
 - **Schema migration** including audit backfills, legacy asset compatibility, and the exact claim fingerprint inputs.
