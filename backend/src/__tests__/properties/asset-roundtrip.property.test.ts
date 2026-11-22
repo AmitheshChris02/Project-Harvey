@@ -23,8 +23,8 @@ test('Property 1: created asset fields match inputs and system defaults are corr
         legalInstrumentType: fc.string({ minLength: 1, maxLength: 30 }),
         faceValue: fc.double({ min: 0.01, max: 1_000_000, noNaN: true }),
         currency: fc.constantFrom('INR', 'USD'),
-        issueDate: fc.date({ min: new Date('2020-01-01'), max: new Date('2024-01-01') }),
-        dueDateOrMaturity: fc.date({ min: new Date('2024-01-02'), max: new Date('2030-01-01') }),
+        issueDate: fc.date({ min: new Date('2020-01-01'), max: new Date('2024-01-01'), noInvalidDate: true }),
+        dueDateOrMaturity: fc.date({ min: new Date('2024-01-02'), max: new Date('2030-01-01'), noInvalidDate: true }),
         obligorId: fc.uuid(),
       }),
       async (input) => {
