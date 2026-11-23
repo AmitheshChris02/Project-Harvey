@@ -15,13 +15,13 @@ type Asset struct {
 	ClaimFingerprint    string            `json:"claimFingerprint"`
 	DocumentHash        string            `json:"documentHash"`
 	AttributesHash      string            `json:"attributesHash"`
-	FaceValueMinor      int64             `json:"faceValueMinor,string"`
+	FaceValueMinor      string            `json:"faceValueMinor"`
 	Currency            string            `json:"currency"`
 	IssueDate           string            `json:"issueDate"`
 	MaturityDate        string            `json:"maturityDate"`
 	SourceEvidence      EvidenceReference `json:"sourceEvidence"`
 	State               AssetState        `json:"state"`
-	LedgerVersion       uint64            `json:"ledgerVersion,string"`
+	LedgerVersion       string            `json:"ledgerVersion"`
 	CreatedBy           string            `json:"createdBy"`
 	CreatedAtTx         string            `json:"createdAtTx"`
 }

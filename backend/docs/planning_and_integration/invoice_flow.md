@@ -187,6 +187,16 @@ The registration proof is a separate logical payload for authorized endorsers. U
 
 ## Go chaincode implementation plan through registration
 
+### Implemented registration wire format
+
+The first implementation accepts `HARVEY_SIGNED_INVOICE_V1`, a signed invoice fixture format. Its issuer key is enrolled through governance. Native GST portal signatures and issuer formats require a separate verifier.
+
+- Send the registration request as one JSON argument and put the JSON-encoded `RegistrationProof` in the proposal's transient map under `registrationProof`. The network configuration must restrict that proposal to authorized endorsers.
+- Encode signed payloads as the exact compact JSON emitted by Go's `json.Marshal` for the structs in `model/evidence.go`. Sign with Ed25519 over the UTF-8 domain string, one zero byte, and the exact payload bytes. Use standard padded Base64 for proof bytes, public keys and signatures.
+- The supplier signs `SignedSubmission` with domain `harvey.register-asset.v1`. Allocate the asset, operation and submission-version IDs before signing. At signing time all four fields of `request.sourceEvidence` are empty strings. Express fills them after obtaining the issuer response.
+- The issuer signs `InvoiceEvidence` with domain `harvey.invoice-evidence.v1`. Wrap the payload and signature as `SignedInvoiceEvidence`. The registration evidence hash is the lowercase SHA-256 hex digest of the original envelope bytes. The attributes hash covers the canonical `InvoiceAttributes` JSON. The claim fingerprint covers the zero-byte-separated sequence `harvey.invoice.claim.v1`, supplier GSTIN, financial year, document type and document number.
+- Configure the same `HARVEY_BOOTSTRAP_IDENTITY` in each chaincode runtime. Obtain that identity using `IdentityContract.ReadCallerIdentity` with the deployment credential. The configured identity calls `BootstrapGovernance`, then governance admits parties, activates the invoice definition, and enrolls keys. Participant key enrollment verifies an Ed25519 signature over the compact `SigningKey` JSON in domain `harvey.enroll-signer.v1`. The originator's participant record identifies the Fabric caller permitted to register on its behalf.
+
 The module root is `chaincode/trusted-asset/` at the repository root. The following filenames and signatures specify the planned invoice registration implementation. Upload, extraction, source lookup, and commit polling run in the backend. Post-registration actions have their own payloads above.
 
 ### Files and types
