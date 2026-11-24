@@ -272,6 +272,68 @@ func EmitAssetRegistered(ctx TxContext, result model.WriteResult) error
 3. Match the authenticated particulars against the reviewed submission. Recompute its hashes and derive the claim fingerprint and verified external reference. Reject a mismatch before producing any state changes.
 4. Read all three uniqueness keys. Stage the asset, claim lookup, external-reference lookup and operation receipt together and emit one event. Propagate any read, write or event error. Concurrent registrations that observed the same absent key are resolved at commit validation.
 
+## Financing route selection after valuation
+
+**Planning draft.** A valid acceptance transaction records SteelCo's decision against the current valuation ID and sets the invoice to `VALUATION_ACCEPTED`. SteelCo still owns the entire receivable. It can choose one active offering:
+
+| Mode | What SteelCo selects | Quantity rule |
+| --- | --- | --- |
+| PUBLIC | Fractional offering to holders eligible under the asset definition | Choose a permitted split and offer between one and all units. Retained units equal total units minus offered units, subject to the definition's retention limit. |
+| SINGLE | One preferred eligible financial institution | Offer the entire unencumbered invoice to that institution. |
+| AUCTION | Competing quotes from eligible financial institutions | Each quote covers the whole invoice. At most one quote can be accepted. |
+
+### PostgreSQL records for opening an offering
+
+The current schema provides `Organization`, `User`, roles, `Asset`, `InvoiceDetail`, `BusinessTransaction`, `LedgerTransaction` and `AuditEvent`. Extend the tracking and audit records for offering operations. The existing `BondHolding` references a bond, and the marketplace listings and orders implement the earlier marketplace workflow. The following records are proposed for the shared financing workflow:
+
+| Record | Proposed fields and constraints |
+| --- | --- |
+| ValuationRecord and ValuationDecision | Previously planned. Reference the accepted decision and its valuation for this asset. |
+| Asset extension | Add confirmed unit supply, unit face value in minor units, current workflow state and ledger version. Freeze the supply once. |
+| Later participation | Bid stores the institution's quote. Reservation and Allocation track unit commitments and awards. These records start when a participant acts. Payment and payout details are covered separately in blueprint §§5.4–5.5. |
+
+Apply the common audit columns to these tables. Record offering intent, outbox job and audit event together. Populate confirmed quantities from valid ledger results.
+
+| Table | PostgreSQL columns | Constraints |
+| --- | --- | --- |
+| Offering | `id uuid PK`, `assetId text FK`, `ownerOrgId text FK`, `valuationId uuid FK`, `valuationDecisionId uuid FK`, `mode text`, `status text`, `totalUnitsAtOpen bigint`, `offeredUnits bigint`, `retainedUnitsAtOpen bigint`, `availableUnits bigint`, `unitOfferPriceMinor bigint?`, `currency text`, `opensAt timestamptz`, `closesAt timestamptz`, `ledgerOperationId text FK`, `ledgerTxId text?`, `ledgerVersion bigint?` | Require the accepted decision for this asset and valuation. PUBLIC has a fixed unit price. SINGLE and AUCTION take the price from the selected quote. Constrain available units to 0 through offered units. A partial unique index on asset ID covers pending, active, closing and awaiting-settlement offerings. |
+| Holding | `assetId text FK`, `holderOrgId text FK`, `ownedUnits bigint`, `reservedUnits bigint`, `pledgedUnits bigint`, `ledgerTxId text`, `ledgerVersion bigint` | Composite PK on asset and holder. All balances are nonnegative. Free units are derived as owned minus reserved minus pledged and must remain nonnegative. |
+| OfferingInvite | `offeringId uuid FK`, `participantOrgId text FK`, `status text`, `invitedAt timestamptz`, `respondedAt timestamptz?` | Composite PK on offering and participant. SINGLE opens with exactly one eligible invite. PUBLIC and open AUCTION use definition-based eligibility. Invitation status tracks invited, declined or responded. |
+
+### Shared split arithmetic and ledger writes
+
+The owner supplies the asset ID, accepted valuation ID, total unit count N and offered quantity Q. Express previews permitted choices. Generic chaincode recomputes them using integer minor units. For an equal-price PUBLIC offering require N > 0, face value modulo N = 0 and accepted valuation modulo N = 0. Derive unit face value as face value / N and unit offer price as accepted valuation / N. Enforce the versioned definition's split, minimum face value, lot size, retention and investor limits. A whole-invoice route offers the full unencumbered position.
+
+Freeze the initial supply once on ASSET and credit all N units to the owner's HOLD in the same transaction. Subsequent offerings use existing holdings. On opening, require 0 < Q <= free units, reserve Q on HOLD, set available units to Q on OFFER, and set the active offering pointer on ASSET atomically. For SINGLE, record the invited participant ID on OFFER and enforce it when accepting a quote.
+
+For a ₹72.5 lakh invoice valued at ₹70 lakh, N = 10,000 gives ₹725 face value and ₹700 offer price per unit. Offering 6,000 units retains 4,000 and could raise ₹42 lakh before fees. A subscription for 100 reduces offering availability to 5,900. The seller's reserved balance stays at 6,000 until settlement or release. On settlement of 100 units, debit 100 from the seller's owned and reserved balances and credit 100 to the buyer. Release unsold reservations at closure. The sum of owned units always equals the frozen supply.
+
+### Drunix world state and block history
+
+Use the existing blueprint keys `ASSET(assetId)`, `HOLD(assetId, holderId)` and `OFFER(assetId, offeringId)`. Proposed addition: an active offering pointer on the asset. Chaincode reads this asset and the owner's holding, verifies the caller, current accepted valuation, unit limits, eligibility and available balance, and atomically writes the offering, pointer and reserved balance. Checking and updating the same pointer prevents two routes opening concurrently. Release remaining reservations on confirmed cancellation or closure. End the active window once outstanding allocations are resolved.
+
+For a 10,000-unit invoice, selling up to 6,000 initially leaves SteelCo with 10,000 owned, 6,000 reserved and 4,000 free. After settlement of all 6,000, SteelCo owns 4,000. Retained units at opening describe its choice and the holding gives its current balance.
+
+YugabyteDB holds the committed current values for these keys. Drunix supplies the block format and ordering. The offering transaction carries the public operation and endorsed read/write set, and the committing peer records its validation outcome. Keep private quotes, banking details and documents out of public transaction arguments and events. Bid privacy and price ranking remain open.
+
+## Generic unit ownership and settlement Go plan
+
+Every holding uses an integer unit count scoped to one asset. A whole sale transfers the entire supply, whether that supply is one unit or 1,000. The first committed offering fixes the supply for all later sales. The route selects the buyer and pricing rules. The same transfer operation handles every route and asset type.
+
+| Planned Go file under `chaincode/trusted-asset` | Types or functions | Contract responsibility |
+| --- | --- | --- |
+| `model/offering.go` | Offering, Holding, OpenOfferingRequest | Track supply, owner balance, listed quantity and available quantity. |
+| `engine/units.go` | ValidateSplit, ValidateOfferQuantity | Enforce definition limits and exact integer division of face value and accepted valuation for fixed-price public units. |
+| `contract/offering.go` | OpenOffering, CloseOffering | Require an accepted valuation and authorized owner. Lock the listed quantity against the holding. At close release only unsold units without a buyer reservation. |
+| `model/settlement.go` | Settlement, ReserveUnitsRequest, FundsHoldReceipt, PaymentReleaseReceipt | Bind asset, offering, buyer, seller, units, amount, currency and payment evidence to one settlement ID. |
+| `contract/settlement.go` | ReserveUnits, CancelReservation, TransferReservedUnits, ConfirmPaymentReleased | Reserve against the shared offering balance, reconcile cancellations, consume the reservation and move ownership atomically, then record payment confirmation. |
+| `engine/payment.go` | VerifyFundsHold, VerifyPaymentRelease | Verify the authorized attestor signature, receipt purpose and exact settlement terms. Prevent reuse of a payment reference across settlements. |
+| Existing `keys/keys.go` and `contract/query.go` | Holding, offering, settlement and payment-reference keys. ReadHolding, ReadOffering, ReadSettlement. | Provide stable ledger lookups for retries and reconciliation. |
+
+If SteelCo lists 300 of 1,000 units and a buyer reserves 200, SteelCo owns 1,000 until transfer. Its 700 unlisted units, 100 still available to buyers and 200 reserved for settlement account for the full balance. OpenOffering reads and updates the shared owner holding. ReserveUnits reads and updates the shared offering balance. Drunix's Validation Service checks endorsements and ledger read-version validation detects competing updates. Harvey waits for a valid reservation commit before requesting a funds hold. Verify on the deployed network that two competing requests for the last units produce only one valid reservation and that missing required endorsements prevent a valid commit.
+
+Harvey obtains a durable funds hold from the simulator. TransferReservedUnits verifies the signed receipt and atomically debits the seller, credits the buyer and consumes the reservation. After a valid commit, Harvey releases the funds to the seller. The UI shows **Payment release pending** until signed release confirmation commits. Each step retries under the same settlement ID and rejects changed terms. On an unknown outcome, query the provider and ledger before acting. Once a hold may exist, free units only after confirming that ownership did not move and that the hold is absent or released. A future payment adapter must support these guarantees.
+
 ## Decisions for later revisions
 
 - **Schema migration** including audit backfills, legacy asset compatibility, and the exact claim fingerprint inputs.

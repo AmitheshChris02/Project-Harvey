@@ -282,7 +282,7 @@ Contention note: any key written by many concurrent transactions will cause vali
 | docHash, canonicalFingerprint | Hash of the document and hash of the normalized fields, used for duplicate detection |
 | attributesHash | Hash of the off-ledger type attributes |
 | retainedUnits | Units kept by the originator at distribution |
-| frozenSplit | True once any unit has been allocated |
+| frozenSplit | True once the initial split commits |
 | createdBy, createdAtTx | Identity and transaction time |
 
 **Holding**: assetId, holderId, units, pledgedUnits, reservedUnits, updatedAtTx. Invariant per asset: sum of units across holders plus unallocated units equals totalUnits.
@@ -424,6 +424,22 @@ Every state change emits one event whose payload carries assetId, a new state or
 ### 3.12 Error codes
 
 Chaincode errors are stable string codes so the backend can map them: `ERR_UNAUTHORIZED`, `ERR_DESK_CONFLICT`, `ERR_NOT_FOUND`, `ERR_ALREADY_EXISTS`, `ERR_DUPLICATE_FINGERPRINT`, `ERR_INVALID_STATE`, `ERR_INVALID_SPLIT`, `ERR_LOT_VIOLATION`, `ERR_CAP_EXCEEDED`, `ERR_INSUFFICIENT_UNITS`, `ERR_UNITS_PLEDGED`, `ERR_VALUATION_EXPIRED`, `ERR_PRICE_MISMATCH`, `ERR_OUTSIDE_BAND`, `ERR_INELIGIBLE_HOLDER`, `ERR_HALTED`, `ERR_HOLD_MISSING`, `ERR_FUNDING_MISSING`, `ERR_MAKER_CHECKER`, `ERR_EXPIRED`, `ERR_DOC_HASH_MISMATCH`, `ERR_UNKNOWN_STRATEGY`, `ERR_IDEMPOTENT_REPLAY`.
+
+#### Generic offering and settlement implementation
+
+Every holding uses an integer unit count scoped to one asset. A whole sale transfers the entire supply, whether that supply is one unit or 1,000. The first committed offering fixes the supply for all later sales. The route selects the buyer and pricing rules. The same transfer operation handles every route and asset type.
+
+| Planned Go file under `chaincode/trusted-asset` | Types or functions | Contract responsibility |
+| --- | --- | --- |
+| `model/offering.go` | Offering, Holding, OpenOfferingRequest | Track supply, owner balance, listed quantity and available quantity. |
+| `engine/units.go` | ValidateSplit, ValidateOfferQuantity | Enforce definition limits and exact integer division of face value and accepted valuation for fixed-price public units. |
+| `contract/offering.go` | OpenOffering, CloseOffering | Require an accepted valuation and authorized owner. Lock the listed quantity against the holding. At close release only unsold units without a buyer reservation. |
+| `model/settlement.go` | Settlement, ReserveUnitsRequest, FundsHoldReceipt, PaymentReleaseReceipt | Bind asset, offering, buyer, seller, units, amount, currency and payment evidence to one settlement ID. |
+| `contract/settlement.go` | ReserveUnits, CancelReservation, TransferReservedUnits, ConfirmPaymentReleased | Reserve against the shared offering balance, reconcile cancellations, consume the reservation and move ownership atomically, then record payment confirmation. |
+| `engine/payment.go` | VerifyFundsHold, VerifyPaymentRelease | Verify the authorized attestor signature, receipt purpose and exact settlement terms. Prevent reuse of a payment reference across settlements. |
+| Existing `keys/keys.go` and `contract/query.go` | Holding, offering, settlement and payment-reference keys. ReadHolding, ReadOffering, ReadSettlement. | Provide stable ledger lookups for retries and reconciliation. |
+
+If SteelCo lists 300 of 1,000 units and a buyer reserves 200, SteelCo owns 1,000 until transfer. Its 700 unlisted units, 100 still available to buyers and 200 reserved for settlement account for the full balance. OpenOffering reads and updates the shared owner holding. ReserveUnits reads and updates the shared offering balance. Drunix's Validation Service checks endorsements and ledger read-version validation detects competing updates. Harvey waits for a valid reservation commit before requesting a funds hold. Verify on the deployed network that two competing requests for the last units produce only one valid reservation and that missing required endorsements prevent a valid commit.
 
 ### 3.13 Chaincode tests (required before wiring the backend)
 
@@ -651,10 +667,20 @@ Owner tags: **L** = ledger is authoritative and PostgreSQL holds a projection; *
 | ValuationDecision | id, valuationId (unique), decision, reasonCode, signerKeyId, signedAt, signature, ledgerOperationId | L decision, projected to P | One supplier decision per valuation. See the [invoice flow plan](planning_and_integration/invoice_flow.md) for columns and payloads |
 | ReferenceValue | assetId, asOfDate, valuePaise, bandBps | P | Daily, drives secondary price band |
 | Offering | id, assetId, mode, status, unitPricePaise, totalOfferedUnits, availableUnits, minFundingUnits, allocationRule, opensAt, closesAt, eligibleClasses, perHolderCapUnits, valuationId | L core, P detail | One engine for all modes |
-| OfferingInvite | offeringId, participantId, status | P | Mode B and C invited institutions |
+| OfferingInvite | offeringId, participantOrgId, status | P | Named institutional invitations. An open auction uses eligibility rules |
 | Bid | id, offeringId, participantId, units, pricePaise, status, expiresAt | P | Auction and syndicate commitments |
 | Reservation | id, offeringId, participantId, units, holdRef, status, expiresAt | L | Replaces ad hoc reserve logic in marketplace |
 | Allocation | id, offeringId, participantId, units, amountPaise, status | L | Result of closing |
+
+#### Invoice offering, holding and invitation projections
+
+| Table | PostgreSQL columns | Constraints |
+| --- | --- | --- |
+| Offering | `id uuid PK`, `assetId text FK`, `ownerOrgId text FK`, `valuationId uuid FK`, `valuationDecisionId uuid FK`, `mode text`, `status text`, `totalUnitsAtOpen bigint`, `offeredUnits bigint`, `retainedUnitsAtOpen bigint`, `availableUnits bigint`, `unitOfferPriceMinor bigint?`, `currency text`, `opensAt timestamptz`, `closesAt timestamptz`, `ledgerOperationId text FK`, `ledgerTxId text?`, `ledgerVersion bigint?` | Require the accepted decision for this asset and valuation. PUBLIC has a fixed unit price. SINGLE and AUCTION take the price from the selected quote. Constrain available units to 0 through offered units. A partial unique index on asset ID covers pending, active, closing and awaiting-settlement offerings. |
+| Holding | `assetId text FK`, `holderOrgId text FK`, `ownedUnits bigint`, `reservedUnits bigint`, `pledgedUnits bigint`, `ledgerTxId text`, `ledgerVersion bigint` | Composite PK on asset and holder. All balances are nonnegative. Free units are derived as owned minus reserved minus pledged and must remain nonnegative. |
+| OfferingInvite | `offeringId uuid FK`, `participantOrgId text FK`, `status text`, `invitedAt timestamptz`, `respondedAt timestamptz?` | Composite PK on offering and participant. SINGLE opens with exactly one eligible invite. PUBLIC and open AUCTION use definition-based eligibility. Invitation status tracks invited, declined or responded. |
+
+Each table carries createdAt, createdBy, updatedAt and updatedBy. Persist workflow intent and its audit event together. Apply confirmed ledger balances after commit.
 
 ### 5.4 Trading, settlement and pledge
 
@@ -778,22 +804,15 @@ A halt is a separate overlay on any live state and does not change the asset sta
 
 ### 6.4 Settlement workflow (DvP)
 
-| From | To | Action |
+| From | To | Confirmed action |
 | --- | --- | --- |
-| CREATED | FUNDS\_HELD | PaymentPort hold placed and ledger hold attested |
-| CREATED | FAILED | Eligibility, band or halt check fails, or hold fails |
-| FUNDS\_HELD | LEDGER\_PENDING | CommitTransfer submitted |
-| FUNDS\_HELD | FAILED | Ledger rejects the transfer before commit; release the hold |
-| LEDGER\_PENDING | LEDGER\_COMMITTED | Commit confirmed |
-| LEDGER\_PENDING | FAILED | Commit INVALID with a business error; release the hold |
-| LEDGER\_PENDING | LEDGER\_PENDING | Commit UNKNOWN; resolve by querying the ledger (never assume) |
-| LEDGER\_COMMITTED | CAPTURED | Hold captured to seller |
-| LEDGER\_COMMITTED | REVERSAL\_REQUIRED | Capture unrecoverable after retries |
-| CAPTURED | COMPLETED | Settlement recorded on ledger |
-| REVERSAL\_REQUIRED | REVERSED | Compensating ledger transfer approved and committed, hold released |
-| Any non-terminal | EXPIRED | Time limit exceeded; release or escalate |
+| CREATED | RESERVED | ReserveUnits commits validly for the selected buyer. |
+| RESERVED | FUNDS_HELD | Payment provider confirms a durable hold for the settlement terms. |
+| FUNDS_HELD | LEDGER_PENDING | Harvey submits TransferReservedUnits with signed hold evidence. |
+| LEDGER_PENDING | PAYMENT_RELEASE_PENDING | Valid transfer commit consumes the reservation and moves ownership. |
+| PAYMENT_RELEASE_PENDING | COMPLETED | Provider releases payment to seller and ConfirmPaymentReleased commits with signed evidence. |
 
-Terminal states: COMPLETED, FAILED, REVERSED, EXPIRED.
+An unused reservation can expire before payment starts. Once a hold may exist, cancellation requires a definitive non-transfer outcome and proof the hold is absent or released. An unknown response keeps the operation pending reconciliation. Retry limits trigger investigation while preserving the held funds and settlement state.
 
 ### 6.5 Ledger transaction (tracking)
 
@@ -919,11 +938,13 @@ Failures: valuation expires before the offering opens (re-valuation required), o
 
 ### 7.5 Split selection and offering creation
 
-**Trigger:** owner has an active valuation.
+**Invoice trigger:** SteelCo owns the invoice and its signed acceptance of the current Citi valuation has committed. Record the decision and proposed asset state `VALUATION_ACCEPTED` in the same transaction. The invoice definition offers three routes: PUBLIC fractional distribution with optional retention, SINGLE whole-invoice financing with one preferred institution, and AUCTION whole-invoice financing open to eligible institutions. Other asset definitions may enable other modes. See the [invoice offering model](planning_and_integration/invoice_flow.md#financing-route-selection-after-valuation) for PostgreSQL records, ledger keys and commit behavior.
+
+Opening an invoice offering reserves the offered units against SteelCo's holding. SteelCo owns all units until settlement transfers them. Enforce one active offering per invoice across all three routes. For an institutional auction, eligible institutions may quote for the entire invoice. Bid ranking, tie-breaking and disclosure rules require agreement before implementation.
 
 | Step | Layer and function | Detail |
 | --- | --- | --- |
-| 1 | `GET /assets/:id/splits` then `offering.service.listAllowedSplits` | `split.rules` computes only splits where face divided by units is a whole-rupee unit value, above the program minimum and below the unit cap |
+| 1 | `GET /assets/:id/splits` then `offering.service.listAllowedSplits` | `split.rules` computes only splits that satisfy the definition and unit cap, with exact minor-unit division of face value and, for equal-price PUBLIC offerings, accepted valuation |
 | 2 | `POST /assets/:id/split` then `offering.service.chooseSplit` then `ledger.freezeSplit` | Shows unit price and total proceeds before fees. Retention is validated against the definition maximum |
 | 3 | `POST /assets/:id/offerings` then `offering.service.open` | Body names mode and, for B and C, invited institutions. Mode must be permitted by the definition. Holder classes must respect the retail flag |
 | 4 | Mode specific setup | PUBLIC: price is the anchored unit price. SINGLE: one invite, offer expiry. SYNDICATE: invites, commitment deadline, minimum funding. AUCTION: invites, bid deadline, reserve price equal to the valuation as a floor |
@@ -931,6 +952,14 @@ Failures: valuation expires before the offering opens (re-valuation required), o
 | 6 | Event `OfferingOpened` | Projection exposes the offering to the marketplace search. Invited institutions see it in their inbox |
 
 Failures: invalid split (rejected in UI, API and chaincode), mode not permitted by definition, retail disabled for the requested class (ERR\_INELIGIBLE\_HOLDER), valuation not valid (ERR\_VALUATION\_EXPIRED).
+
+### Shared split arithmetic and ledger writes
+
+The owner supplies the asset ID, accepted valuation ID, total unit count N and offered quantity Q. Express previews permitted choices. Generic chaincode recomputes them using integer minor units. For an equal-price PUBLIC offering require N > 0, face value modulo N = 0 and accepted valuation modulo N = 0. Derive unit face value as face value / N and unit offer price as accepted valuation / N. Enforce the versioned definition's split, minimum face value, lot size, retention and investor limits. A whole-invoice route offers the full unencumbered position.
+
+Freeze the initial supply once on ASSET and credit all N units to the owner's HOLD in the same transaction. Subsequent offerings use existing holdings. On opening, require 0 < Q <= free units, reserve Q on HOLD, set available units to Q on OFFER, and set the active offering pointer on ASSET atomically. For SINGLE, record the invited participant ID on OFFER and enforce it when accepting a quote.
+
+For a ₹72.5 lakh invoice valued at ₹70 lakh, N = 10,000 gives ₹725 face value and ₹700 offer price per unit. Offering 6,000 units retains 4,000 and could raise ₹42 lakh before fees. A subscription for 100 reduces offering availability to 5,900. The seller's reserved balance stays at 6,000 until settlement or release. On settlement of 100 units, debit 100 from the seller's owned and reserved balances and credit 100 to the buyer. Release unsold reservations at closure. The sum of owned units always equals the frozen supply.
 
 ### 7.6 Subscription, reservation, allocation and closing
 
@@ -969,22 +998,9 @@ Whole-invoice purchase by Citi is Mode B: one invited institution, one allocatio
 
 **Trigger:** an allocation (primary) or a matched trade (secondary). The orchestrator is the same; only the parties differ.
 
-| Step | Layer and function | Ledger and bank effect | State after |
-| --- | --- | --- | --- |
-| 1 | `settlement.service.start` | Re-check eligibility, price band, halt, seller free units, no pledge conflict | CREATED |
-| 2 | `holdFunds`: `PaymentPort.placeHold` then `ledger.recordFundsHold` | Buyer funds held, hold attested on ledger | FUNDS\_HELD |
-| 3 | `commitOwnership`: `ledger.commitTransfer` | Seller debited, buyer credited, holder indexes updated, single chaincode transaction | LEDGER\_PENDING |
-| 4 | `tracker.confirm` | Commit status valid | LEDGER\_COMMITTED |
-| 5 | `capture`: `PaymentPort.captureHold` to seller account (net of fees through `fee.service`) | Real or simulated money moves | CAPTURED |
-| 6 | `complete`: `ledger.recordSettlement` | Settlement attested | COMPLETED |
+Use the transitions in §6.4. Harvey first waits for a valid buyer reservation. The payment adapter then obtains a durable hold. Chaincode verifies its receipt before transferring ownership. After a valid transfer commit, the adapter releases payment to the seller. The UI displays **Payment release pending** until the release confirmation commits.
 
-Failure handling, step by step:
-
-- Hold fails (insufficient funds): FAILED at CREATED. Nothing on the ledger changed. Reservation released.
-- Ledger rejects (conflicting claim, pledge, halt, ineligible): hold released, FAILED. Buyer unharmed.
-- Commit status UNKNOWN: state stays LEDGER\_PENDING. `resolveUnknown` queries the ledger. The workflow never proceeds on an assumption.
-- Capture fails after commit: retry with the same idempotency key. After the retry limit, REVERSAL\_REQUIRED, a Discrepancy is raised, and a compensating transfer is prepared for maker-checker approval.
-- Process crash at any step: the orchestrator resumes from the persisted state on restart, because each step checks state before acting.
+Persist progress and retry each operation with the same settlement ID and terms. Query the ledger and provider on timeout. A definitive rejection before ownership moves allows cancellation once the payment hold is accounted for. A missing release response after transfer requires reconciliation and idempotent release. The simulator and any future payment adapter must preserve held funds through recovery.
 
 The reconciliation job treats every workflow that has stayed in a non-terminal state longer than the expiry limit as a Discrepancy.
 
