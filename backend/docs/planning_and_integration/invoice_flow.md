@@ -280,7 +280,7 @@ func EmitAssetRegistered(ctx TxContext, result model.WriteResult) error
 | --- | --- | --- |
 | PUBLIC | Fractional offering to holders eligible under the asset definition | Choose a permitted split and offer between one and all units. Retained units equal total units minus offered units, subject to the definition's retention limit. |
 | SINGLE | One preferred eligible financial institution | Offer the entire unencumbered invoice to that institution. |
-| AUCTION | Competing quotes from eligible financial institutions | Each quote covers the whole invoice. At most one quote can be accepted. |
+| AUCTION (deferred) | Competing quotes from eligible financial institutions | Each quote covers the whole invoice. At most one quote can be accepted. |
 
 ### PostgreSQL records for opening an offering
 
@@ -334,6 +334,34 @@ If SteelCo lists 300 of 1,000 units and a buyer reserves 200, SteelCo owns 1,000
 
 Harvey obtains a durable funds hold from the simulator. TransferReservedUnits verifies the signed receipt and atomically debits the seller, credits the buyer and consumes the reservation. After a valid commit, Harvey releases the funds to the seller. The UI shows **Payment release pending** until signed release confirmation commits. Each step retries under the same settlement ID and rejects changed terms. On an unknown outcome, query the provider and ledger before acting. Once a hold may exist, free units only after confirming that ownership did not move and that the hold is absent or released. A future payment adapter must support these guarantees.
 
+### Fixed-price public purchase consent
+
+SteelCo authorizes the price and listed quantity at opening. Each eligible buyer signs one exact purchase. The first valid reservation commit selects the buyer for those units. If 200 units were approved and only 100 remain, reject the attempt. A smaller purchase requires a new purchase ID and signature. The preferred-institution route has separate consent terms. Primary auctions are deferred.
+
+**Postgres.** Add a planned `PurchaseConsent` row per checkout attempt, created before the wallet prompts the buyer.
+
+| Columns | Purpose |
+| --- | --- |
+| `purchaseId uuid PK`, `offeringId uuid FK`, `assetId text FK`, `buyerId text FK`, `sellerId text FK` | Stable purchase ID and links to the offering, asset and participant records. Reuse purchaseId as settlementId for this route. |
+| `units bigint`, `unitPriceMinor bigint`, `totalMinor bigint`, `currency text`, `expiresAt timestamptz`, `channelId text`, `keyId text` | Immutable checkout terms. Require positive quantities and prices and an exact, overflow-checked total. |
+| `payloadVersion text`, `canonicalPayload bytea`, `payloadDigest text`, `signature bytea NULL`, `signatureReceivedAt timestamptz NULL` | Preserve the exact bytes displayed for approval and the resulting signature. Only public verification material is needed by Harvey. |
+| `status text`, `failureCode text NULL`, `createdAt timestamptz`, `updatedAt timestamptz`, `createdBy text`, `updatedBy text` | Track awaiting signature, signed, reservation pending, reserved, rejected or expired. Audit each transition with actor, time, reason and purchase ID using the workflow audit log. Link each ledger submission attempt by purchase ID and transaction ID. |
+
+**Signed instruction.** Use the domain `harvey.public-purchase.v1` and canonical UTF-8 JSON with fixed field order: channelId, purchaseId, offeringId, assetId, buyerId, sellerId, units, unitPriceMinor, totalMinor, currency, expiresAt, keyId. Encode quantities and minor amounts as canonical unsigned decimal strings for browser precision. Use UTC expiry at whole-second precision. The wallet renders the actual signed terms and signs the domain, a zero byte and the canonical payload using its Ed25519 private key. Harvey relays the proof. Reuse governance-controlled participant key enrollment with proof of possession, unique key IDs and audited revocation/recovery.
+
+**Drunix state.** Use the existing participant signing-key record. Store one reservation/settlement record keyed by purchaseId with the signed terms, consent digest, key ID, reservation transaction ID and state. Keep the signature evidence in restricted Postgres storage and pass it to endorsers through the transient input. In the same transaction, consume available units on the shared offering and create the reservation. A repeated identical purchase returns the recorded result without another debit. Reject a reused ID with a different digest. Current world state in YugabyteDB follows the ledger writes. Harvey reconciles unknown commits by receipt lookup and starts payment only after a valid reservation.
+
+**Planned generic Go API** under `chaincode/trusted-asset`:
+
+| File | Function or type | Role |
+| --- | --- | --- |
+| `model/consent.go` | PurchaseInstruction, SignedPurchaseConsent, ReservationResult | Define versioned signed fields, proof envelope and result with purchase ID, consent digest and original reservation transaction ID. |
+| `engine/consent.go` | `VerifyPurchaseConsent(payload []byte, signature string, key model.SigningKey) (*model.PurchaseInstruction, error)` | Reuse DecodeCanonical and VerifySignature. Check buyer/key ownership, field formats and exact integer math. |
+| `contract/settlement.go` | `ReserveUnits(ctx Context, purchaseID string) (*model.ReservationResult, error)` | Read transient proof. Bind ID and channel, compare terms with the live offering, check expiry against transaction time, admission, eligibility, limits and availability. Verify buyer authorization independently of the submitting service. Commit the exact quantity or reject. |
+| `keys/keys.go`, `contract/query.go` | Settlement key by purchase ID and `ReadSettlement(ctx Context, purchaseID string) (*model.Settlement, error)` | Recover the committed result across retries. Drunix endorsement validation and read-version checks protect concurrent writes. |
+
+Verify wallet/Go signature compatibility, tampered amount, wrong buyer/channel, revoked key, expiry, duplicate delivery, conflicting payloads and two competing requests for the last units. A rejected or unknown reservation must never trigger a payment hold.
+
 ## Decisions for later revisions
 
 - **Schema migration** including audit backfills, legacy asset compatibility, and the exact claim fingerprint inputs.
@@ -341,3 +369,12 @@ Harvey obtains a durable funds hold from the simulator. TransferReservedUnits ve
 - **Outbox job and SSE event shapes** including identifiers, status events, and retry behavior.
 - **Drunix integration** including the approved endorsers, private proof delivery on the pinned version, and the exact canonical bytes SteelCo signs.
 - **Blueprint reconciliation** for the existing valuation maker/checker rule and the new supplier decision. Citi's recorded valuation is final for SteelCo to accept or reject.
+
+## Open decisions for team discussion
+
+Buyer selection and consent for the fixed-price public route were covered in item 1. The following questions remain open for teammates to develop into proposals.
+
+2. **Payment simulator contract.** What does each operation guarantee: `placeHold`, `getStatus`, `releaseToSeller`, and `cancelHold`? Which fields must a signed receipt contain, who signs it, and how does Harvey recover if the provider acts but its response is lost? Identify the guarantees a future payment provider must support.
+3. **Drunix authorization.** Who may open an offering, reserve units, cancel a reservation, and transfer ownership? For each action, identify whose business consent is required, who may submit the transaction, and which organizations must endorse it for the Drunix Validation Service to accept it.
+4. **Postgres workflow and frontend responses.** What does Harvey save before and after each external call? Which worker resumes an interrupted operation after a crash? Define what the buyer and seller see during reservation, payment, cancellation, and completion, including when the outcome is still unknown.
+5. **Maturity and payout.** When the underlying payable falls due, how does Harvey confirm receipt of the payer’s money, determine which holders are entitled to it, and handle partial or late payment? Trace this separately from the earlier purchase payment the buyer makes to SteelCo to acquire units.

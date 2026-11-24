@@ -368,7 +368,7 @@ This table is the source for `ledger-contract/functions.json`. Exact argument sc
 | RecordValuationDecision | authorized originator | Record signed acceptance or rejection against the current pending valuation and asset version. Acceptance permits the next workflow. Rejection returns the invoice workflow to the supplier and preserves ownership and history | ValuationDecisionRecorded |
 | FreezeSplit | originator | Validate the chosen split against the definition and divisibility rules; set totalUnits and unitFacePaise | SplitFrozen |
 | OpenOffering | current whole holder | Requires a valid unexpired valuation for PUBLIC; price must equal the anchored unit price; validates mode, retention, classes | OfferingOpened |
-| ReserveUnits | eligible participant | Checks eligibility class, lot size, per-holder cap, available units, offering window, halt state; decrements availableUnits; binds a holdRef | UnitsReserved |
+| ReserveUnits | eligible participant | Checks eligibility class, lot size, per-holder cap, available units, offering window, halt state; decrements availableUnits and binds the signed purchase ID before any payment hold | UnitsReserved |
 | ReleaseReservation | owner of reservation or scheduler | Restores availableUnits | ReservationReleased |
 | ExpireReservations | scheduler | Releases a bounded list of expired reservations by key | ReservationsExpired |
 | CloseOffering | originator or scheduler | If reserved units are below minFundingUnits, move to CANCELLED. Otherwise allocate by rule (pro-rata, first-come, best bid) in bounded pages | OfferingClosed, UnitsAllocated |
@@ -440,6 +440,34 @@ Every holding uses an integer unit count scoped to one asset. A whole sale trans
 | Existing `keys/keys.go` and `contract/query.go` | Holding, offering, settlement and payment-reference keys. ReadHolding, ReadOffering, ReadSettlement. | Provide stable ledger lookups for retries and reconciliation. |
 
 If SteelCo lists 300 of 1,000 units and a buyer reserves 200, SteelCo owns 1,000 until transfer. Its 700 unlisted units, 100 still available to buyers and 200 reserved for settlement account for the full balance. OpenOffering reads and updates the shared owner holding. ReserveUnits reads and updates the shared offering balance. Drunix's Validation Service checks endorsements and ledger read-version validation detects competing updates. Harvey waits for a valid reservation commit before requesting a funds hold. Verify on the deployed network that two competing requests for the last units produce only one valid reservation and that missing required endorsements prevent a valid commit.
+
+### Fixed-price public purchase consent
+
+SteelCo authorizes the price and listed quantity at opening. Each eligible buyer signs one exact purchase. The first valid reservation commit selects the buyer for those units. If 200 units were approved and only 100 remain, reject the attempt. A smaller purchase requires a new purchase ID and signature. The preferred-institution route has separate consent terms. Primary auctions are deferred.
+
+**Postgres.** Add a planned `PurchaseConsent` row per checkout attempt, created before the wallet prompts the buyer.
+
+| Columns | Purpose |
+| --- | --- |
+| `purchaseId uuid PK`, `offeringId uuid FK`, `assetId text FK`, `buyerId text FK`, `sellerId text FK` | Stable purchase ID and links to the offering, asset and participant records. Reuse purchaseId as settlementId for this route. |
+| `units bigint`, `unitPriceMinor bigint`, `totalMinor bigint`, `currency text`, `expiresAt timestamptz`, `channelId text`, `keyId text` | Immutable checkout terms. Require positive quantities and prices and an exact, overflow-checked total. |
+| `payloadVersion text`, `canonicalPayload bytea`, `payloadDigest text`, `signature bytea NULL`, `signatureReceivedAt timestamptz NULL` | Preserve the exact bytes displayed for approval and the resulting signature. Only public verification material is needed by Harvey. |
+| `status text`, `failureCode text NULL`, `createdAt timestamptz`, `updatedAt timestamptz`, `createdBy text`, `updatedBy text` | Track awaiting signature, signed, reservation pending, reserved, rejected or expired. Audit each transition with actor, time, reason and purchase ID using the workflow audit log. Link each ledger submission attempt by purchase ID and transaction ID. |
+
+**Signed instruction.** Use the domain `harvey.public-purchase.v1` and canonical UTF-8 JSON with fixed field order: channelId, purchaseId, offeringId, assetId, buyerId, sellerId, units, unitPriceMinor, totalMinor, currency, expiresAt, keyId. Encode quantities and minor amounts as canonical unsigned decimal strings for browser precision. Use UTC expiry at whole-second precision. The wallet renders the actual signed terms and signs the domain, a zero byte and the canonical payload using its Ed25519 private key. Harvey relays the proof. Reuse governance-controlled participant key enrollment with proof of possession, unique key IDs and audited revocation/recovery.
+
+**Drunix state.** Use the existing participant signing-key record. Store one reservation/settlement record keyed by purchaseId with the signed terms, consent digest, key ID, reservation transaction ID and state. Keep the signature evidence in restricted Postgres storage and pass it to endorsers through the transient input. In the same transaction, consume available units on the shared offering and create the reservation. A repeated identical purchase returns the recorded result without another debit. Reject a reused ID with a different digest. Current world state in YugabyteDB follows the ledger writes. Harvey reconciles unknown commits by receipt lookup and starts payment only after a valid reservation.
+
+**Planned generic Go API** under `chaincode/trusted-asset`:
+
+| File | Function or type | Role |
+| --- | --- | --- |
+| `model/consent.go` | PurchaseInstruction, SignedPurchaseConsent, ReservationResult | Define versioned signed fields, proof envelope and result with purchase ID, consent digest and original reservation transaction ID. |
+| `engine/consent.go` | `VerifyPurchaseConsent(payload []byte, signature string, key model.SigningKey) (*model.PurchaseInstruction, error)` | Reuse DecodeCanonical and VerifySignature. Check buyer/key ownership, field formats and exact integer math. |
+| `contract/settlement.go` | `ReserveUnits(ctx Context, purchaseID string) (*model.ReservationResult, error)` | Read transient proof. Bind ID and channel, compare terms with the live offering, check expiry against transaction time, admission, eligibility, limits and availability. Verify buyer authorization independently of the submitting service. Commit the exact quantity or reject. |
+| `keys/keys.go`, `contract/query.go` | Settlement key by purchase ID and `ReadSettlement(ctx Context, purchaseID string) (*model.Settlement, error)` | Recover the committed result across retries. Drunix endorsement validation and read-version checks protect concurrent writes. |
+
+Verify wallet/Go signature compatibility, tampered amount, wrong buyer/channel, revoked key, expiry, duplicate delivery, conflicting payloads and two competing requests for the last units. A rejected or unknown reservation must never trigger a payment hold.
 
 ### 3.13 Chaincode tests (required before wiring the backend)
 
@@ -938,7 +966,7 @@ Failures: valuation expires before the offering opens (re-valuation required), o
 
 ### 7.5 Split selection and offering creation
 
-**Invoice trigger:** SteelCo owns the invoice and its signed acceptance of the current Citi valuation has committed. Record the decision and proposed asset state `VALUATION_ACCEPTED` in the same transaction. The invoice definition offers three routes: PUBLIC fractional distribution with optional retention, SINGLE whole-invoice financing with one preferred institution, and AUCTION whole-invoice financing open to eligible institutions. Other asset definitions may enable other modes. See the [invoice offering model](planning_and_integration/invoice_flow.md#financing-route-selection-after-valuation) for PostgreSQL records, ledger keys and commit behavior.
+**Invoice trigger:** SteelCo owns the invoice and its signed acceptance of the current Citi valuation has committed. Record the decision and proposed asset state `VALUATION_ACCEPTED` in the same transaction. The roadmap describes three routes (primary AUCTION deferred): PUBLIC fractional distribution with optional retention, SINGLE whole-invoice financing with one preferred institution, and AUCTION whole-invoice financing open to eligible institutions. Other asset definitions may enable other modes. See the [invoice offering model](planning_and_integration/invoice_flow.md#financing-route-selection-after-valuation) for PostgreSQL records, ledger keys and commit behavior.
 
 Opening an invoice offering reserves the offered units against SteelCo's holding. SteelCo owns all units until settlement transfers them. Enforce one active offering per invoice across all three routes. For an institutional auction, eligible institutions may quote for the entire invoice. Bid ranking, tie-breaking and disclosure rules require agreement before implementation.
 
@@ -963,14 +991,9 @@ For a ₹72.5 lakh invoice valued at ₹70 lakh, N = 10,000 gives ₹725 face va
 
 ### 7.6 Subscription, reservation, allocation and closing
 
-**Public and syndicate subscription**
+**Fixed-price public subscription**
 
-| Step | Layer and function | Detail |
-| --- | --- | --- |
-| 1 | `POST /offerings/:id/subscriptions` then `subscription.service.subscribe` | Checks participant class via `eligibility.service`, lot size, per-holder cap, window, halt |
-| 2 | `PaymentPort.placeHold(amount)` | Funds held before any ledger reservation |
-| 3 | `ledger.reserveUnits` | Chaincode decrements availableUnits; conflicting last-unit requests fail and one retries |
-| 4 | Reservation row HELD | Linked to the hold reference |
+Prepare the immutable purchase instruction, obtain the buyer signature and submit ReserveUnits. Follow the fixed-price purchase consent design in Part 3. Only a valid reservation commit authorizes the payment worker to start. Primary auction and syndicate selection are outside this stage.
 
 **Auction and single offer**
 
@@ -1246,3 +1269,12 @@ Order rationale: S1 first because it proves the central design claim cheaply; S2
 ### 10.5 What happens next
 
 After you review this document: confirm or change the items in 10.4, then we generate the class diagram from Part 5, the state diagrams from Part 6, the sequence diagrams from Part 7 and the flowcharts from Parts 7 and 6, each traceable to a section number here.
+
+## Open decisions for team discussion
+
+Buyer selection and consent for the fixed-price public route were covered in item 1. The following questions remain open for teammates to develop into proposals.
+
+2. **Payment simulator contract.** What does each operation guarantee: `placeHold`, `getStatus`, `releaseToSeller`, and `cancelHold`? Which fields must a signed receipt contain, who signs it, and how does Harvey recover if the provider acts but its response is lost? Identify the guarantees a future payment provider must support.
+3. **Drunix authorization.** Who may open an offering, reserve units, cancel a reservation, and transfer ownership? For each action, identify whose business consent is required, who may submit the transaction, and which organizations must endorse it for the Drunix Validation Service to accept it.
+4. **Postgres workflow and frontend responses.** What does Harvey save before and after each external call? Which worker resumes an interrupted operation after a crash? Define what the buyer and seller see during reservation, payment, cancellation, and completion, including when the outcome is still unknown.
+5. **Maturity and payout.** When the underlying payable falls due, how does Harvey confirm receipt of the payer’s money, determine which holders are entitled to it, and handle partial or late payment? Trace this separately from the earlier purchase payment the buyer makes to SteelCo to acquire units.
