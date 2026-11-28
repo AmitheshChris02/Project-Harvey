@@ -100,7 +100,7 @@ The invoice's first ledger write is `AssetContract.RegisterAsset`. Use the draft
 
 | Public Go function | Responsibility |
 | --- | --- |
-| `AssetContract.RegisterAsset` | Authorize the submitter before returning any cached result. Resolve the active definition and admitted parties. Check the supplier approval, issuer trust, proof signature, and matching fields using the definition's evidence rules. For GST invoices, derive the fingerprint from supplier GSTIN, financial year, document type, and document number and extract the IRN from signed evidence. |
+| `AssetContract.RegisterAsset` | Authorize the submitter before returning any cached result. Resolve the active definition and admitted parties. Check the supplier approval, issuer trust, proof signature, and matching fields using the definition's evidence rules. Both demo types use the shared signed registration statement. The issuer verifies the source and attests to its canonical reference. |
 | `QueryContract.ReadAsset` | Return confirmed asset state under the channel's access policy. |
 | `QueryContract.ReadRegistrationResult` | Allow the original submitter or an authorized operator to recover the committed result within its operation scope. |
 | `IdentityContract.RegisterParticipantSigningKey` | An authorized administrator binds a key to a participant, signer, and signing purpose after verifying proof of possession. |
@@ -108,7 +108,7 @@ The invoice's first ledger write is `AssetContract.RegisterAsset`. Use the draft
 
 Use §3.2's repository-root Go module. Place Gateway entry points in `contract/`, request and result types in `model/`, authority checks in `authz/`, deterministic signature and evidence checks in `engine/`, and all composite-key constructors in `keys/`. Express obtains external evidence before calling the Gateway.
 
-For registration, read `ASSET(assetId)`, `CLAIM(typeCode, fingerprint)`, and `EXTREF(sourceNamespace, verifiedReference)` before writing. For a GST IRN, use the common GST IRN namespace across approved portals. Write these records plus `IDEM(submitterScope, operationId)` in one transaction. Bind the retry entry to a digest covering the request and proof references. Return the saved result for an identical retry and reject a different payload under the same ID.
+For registration, check `ASSET(assetId)` and `EXTREF(namespace, verifiedReference)` after resolving claim aliases. Write both records and `IDEM(submitterScope, operationId)` together. Return the saved result for an identical retry and reject different content under the same operation ID.
 
 Test altered signed fields, changed PDF hashes, unauthorized or revoked keys, replay, and concurrent registration of the same claim on the pinned network. Verify private proof delivery to the intended endorsers and settle canonical signing bytes before freezing the function signature.
 

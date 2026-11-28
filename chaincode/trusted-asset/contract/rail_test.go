@@ -17,7 +17,6 @@ import (
 
 	"trustedasset/authz"
 	"trustedasset/engine"
-	"trustedasset/keys"
 	"trustedasset/model"
 )
 
@@ -133,7 +132,7 @@ func (f *railFixture) approve(method, key string, req any) {
 
 func TestSharedRegistrationThroughOffering(t *testing.T) {
 	for _, tc := range []struct{ code, namespace, reference, fixed, price string }{
-		{"INVOICE", gstIRNNamespace, engine.Digest([]byte("irn")), "", "950"},
+		{"INVOICE", "GST_IRN", engine.Digest([]byte("irn")), "", "950"},
 		{"MUNICIPAL_BOND", "ISSUANCE", "CITY-2026-01", "100", "900"},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
@@ -208,17 +207,21 @@ func TestSharedRegistrationThroughOffering(t *testing.T) {
 	}
 }
 
-func TestCanonicalClaimConflictsWithLegacyAndAliasedReferences(t *testing.T) {
+func TestCanonicalClaimConflictsWithAliasedReferences(t *testing.T) {
 	f := newRailFixture(t)
-	irn := engine.Digest([]byte("legacy irn"))
-	legacyKey, err := keys.ExternalReference(f.stub, gstIRNNamespace, irn)
-	checkNoError(t, err)
-	checkNoError(t, write(&f.ctx, legacyKey, "legacy-asset"))
+	irn := engine.Digest([]byte("invoice reference"))
+
 	workflow := &model.Workflow{CustodianOrgID: "custodian", CustodianKeyID: "custodian", UnitSupplyRule: model.SupplyAtRegistration, MinUnits: "1", MaxUnits: "100"}
 	checkNoError(t, f.governance.ActivateDefinition(&f.ctx, model.Definition{TypeCode: "RECEIVABLE", Version: 1,
 		EvidenceFormat: engine.RailEvidenceFormat, ClaimNamespace: "ALT", IssuerKeyID: "source", Workflow: workflow}))
+	checkNoError(t, f.governance.ActivateDefinition(&f.ctx, model.Definition{TypeCode: "INVOICE", Version: 1,
+		EvidenceFormat: engine.RailEvidenceFormat, ClaimNamespace: "GST_IRN", IssuerKeyID: "source", Workflow: workflow}))
+	first := f.prepareRegistration("INVOICE", "first", "GST_IRN", irn, "100")
+	_, err := f.asset.RegisterAsset(&f.ctx, first)
+	checkNoError(t, err)
+
 	checkNoError(t, f.governance.LinkClaimAlias(&f.ctx, model.ClaimReference{Namespace: "ALT", Reference: "alternate-1"},
-		model.ClaimReference{Namespace: gstIRNNamespace, Reference: irn}))
+		model.ClaimReference{Namespace: "GST_IRN", Reference: irn}))
 	req := f.prepareRegistration("RECEIVABLE", "second", "ALT", "alternate-1", "100")
 	_, err = f.asset.RegisterAsset(&f.ctx, req)
 	checkErrorContains(t, err, "ERR_DUPLICATE_REFERENCE")
@@ -276,4 +279,22 @@ func TestCustodianFailureBlocksValuationAndOffering(t *testing.T) {
 	f.approve("OpenOffering", "owner", open)
 	_, err = f.asset.OpenOffering(&f.ctx, open)
 	checkErrorContains(t, err, "ERR_OFFERING_NOT_ALLOWED")
+}
+
+func TestRegistrationRejectsUnsupportedFormatAndTamperedRequest(t *testing.T) {
+	f := newRailFixture(t)
+	definition := model.Definition{
+		TypeCode: "INVOICE", Version: 1, ClaimNamespace: "GST_IRN", IssuerKeyID: "source",
+		EvidenceFormat: "UNSUPPORTED_FORMAT",
+		Workflow: &model.Workflow{CustodianOrgID: "custodian", CustodianKeyID: "custodian",
+			UnitSupplyRule: model.SupplyAtRegistration, MinUnits: "1", MaxUnits: "100"},
+	}
+	checkErrorContains(t, f.governance.ActivateDefinition(&f.ctx, definition), "ERR_UNSUPPORTED_DEFINITION")
+	definition.EvidenceFormat = engine.RailEvidenceFormat
+	checkNoError(t, f.governance.ActivateDefinition(&f.ctx, definition))
+
+	req := f.prepareRegistration(definition.TypeCode, "asset", definition.ClaimNamespace, "verified-reference", "100")
+	req.FaceValueMinor = "200000"
+	_, err := f.asset.RegisterAsset(&f.ctx, req)
+	checkErrorContains(t, err, "ERR_STATEMENT_MISMATCH")
 }

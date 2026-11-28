@@ -14,7 +14,6 @@ import (
 	"trustedasset/model"
 )
 
-const gstIRNNamespace = "GST_IRN"
 const registrationProofKey = "registrationProof"
 
 type AssetContract struct{ contractapi.Contract }
@@ -67,7 +66,7 @@ func (c *AssetContract) RegisterAsset(ctx Context, req model.RegisterAssetReques
 	if supplierKey == nil || issuerKey == nil {
 		return nil, errors.New("ERR_UNTRUSTED_KEY")
 	}
-	statement, err := registrationStatement(ctx, req, proof, *supplierKey, *issuerKey, *originator, *definition)
+	statement, err := registrationStatement(ctx, req, proof, *supplierKey, *issuerKey, *definition)
 	if err != nil {
 		return nil, err
 	}
@@ -154,17 +153,6 @@ func writeRegistration(ctx Context, asset model.Asset, receiptKey string, receip
 		{assetKey, "ERR_ASSET_EXISTS", asset},
 		{referenceKey, "ERR_DUPLICATE_REFERENCE", asset.AssetID},
 	}
-	// Both wire formats index legacy GST claims under the original keys, even
-	// when a new definition gives the asset a different type label.
-	if asset.ClaimNamespace == gstIRNNamespace {
-		claimKey, err := keys.Claim(stub, "INVOICE", asset.ClaimFingerprint)
-		if err != nil {
-			return err
-		}
-		records[1].conflict = "ERR_DUPLICATE_IRN"
-		records = append(records[:1], ledgerRecord{claimKey, "ERR_DUPLICATE_CLAIM", asset.AssetID}, records[1])
-	}
-
 	for _, record := range records {
 		existing, err := stub.GetState(record.key)
 		if err != nil {

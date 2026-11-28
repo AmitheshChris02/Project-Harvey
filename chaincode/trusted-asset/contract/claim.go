@@ -15,7 +15,7 @@ func (c *GovernanceContract) LinkClaimAlias(ctx Context, alias, canonical model.
 	if err := requireGovernance(ctx); err != nil {
 		return err
 	}
-	if alias == canonical || !validClaimReference(alias) || !validClaimReference(canonical) || alias.Namespace == gstIRNNamespace {
+	if alias == canonical || !validClaimReference(alias) || !validClaimReference(canonical) {
 		return errors.New("ERR_INVALID_CLAIM_ALIAS")
 	}
 	existing, err := linkedClaim(ctx, alias)
@@ -56,8 +56,7 @@ func (c *GovernanceContract) LinkClaimAlias(ctx Context, alias, canonical model.
 }
 
 func validClaimReference(ref model.ClaimReference) bool {
-	return engine.IsRuleCode(ref.Namespace) && engine.IsClaimReference(ref.Reference) &&
-		(ref.Namespace != gstIRNNamespace || engine.IsDigest(ref.Reference))
+	return engine.IsRuleCode(ref.Namespace) && engine.IsClaimReference(ref.Reference)
 }
 
 func linkedClaim(ctx Context, ref model.ClaimReference) (*model.ClaimReference, error) {

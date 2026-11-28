@@ -245,7 +245,6 @@ All keys are built only in `keys/keys.go`. Reads are by key or by bounded compos
 | Object | Composite key | Range scan we allow |
 | --- | --- | --- |
 | Asset | `ASSET~assetId` | none |
-| Registered claim | `CLAIM~typeCode~fingerprint` | Direct lookup of the asset ID |
 | Verified external reference | `EXTREF~sourceNamespace~verifiedReference` | Direct lookup, using one GST IRN namespace across approved portals |
 | Holding | `HOLD~assetId~holderId` | all holders of an asset (for snapshots, closing) |
 | Holder index | `HOLDBY~holderId~assetId` | all assets held by a participant (portfolio) |
@@ -352,7 +351,7 @@ This table is the source for `ledger-contract/functions.json`. Exact argument sc
 
 | Function | Caller | Preconditions | Effect | Event |
 | --- | --- | --- | --- | --- |
-| AssetContract.RegisterAsset | authorized registration service | Active definition, admitted parties, valid supplier approval, trusted issuer evidence matching the claim, unique asset ID, claim fingerprint and verified external reference | Atomically register the invoice, anchor the document hash, reserve both unique references and save the retry result | AssetRegistered (proposed) |
+| AssetContract.RegisterAsset | authorized registration service | Active definition, admitted parties, valid supplier approval, trusted issuer evidence matching the claim, unique asset ID and canonical external reference | Atomically register the invoice, anchor the document hash, reserve the canonical reference and save the retry result | AssetRegistered (proposed) |
 | CreateAsset | originator | Draft-first asset workflow, active definition, attributes hash, fingerprint not already present | Asset in DRAFT; duplicate fingerprint rejected | AssetCreated |
 | AttestDocumentHash | originator | Asset DRAFT or SUBMITTED | Record docHash attestation | DocumentAnchored |
 | SubmitAsset | originator | Required docs anchored | Move to SUBMITTED | AssetSubmitted |
@@ -920,9 +919,9 @@ Seed data: INVOICE and MUNICIPAL\_BOND definitions are inserted by a seed script
 
 ### 7.3 Origination, document hashing and the verification pipeline
 
-**Invoice intake:** SteelCo uploads the PDF into private storage and Harvey creates a PostgreSQL submission and document record. Harvey checks the exact file hash, extracts the invoice fields, checks the underlying claim fingerprint, and captures SteelCo's signature on the reviewed submission. The PostgreSQL outbox worker then obtains or extracts signed source evidence for that submission version. A successful match queues Drunix registration. Chaincode verifies the approved issuer's signature and checks that the signed particulars match the claim. The evidence format and issuer key configuration remain open for function-level design.
+**Invoice intake:** SteelCo uploads the PDF into private storage and Harvey creates a PostgreSQL submission and document record. Harvey checks the exact file hash, extracts the invoice fields, checks the underlying claim fingerprint, and captures SteelCo's signature on the reviewed submission. The PostgreSQL outbox worker then obtains or extracts signed source evidence for that submission version. A successful match queues Drunix registration. Chaincode verifies the approved issuer's signature and checks that the signed particulars match the claim. The active definition pins the issuer key for the shared signed registration format.
 
-The worker calls `AssetContract.RegisterAsset` with a stable operation ID. Chaincode recomputes the fingerprint from supplier GSTIN, financial year, document type and document number and extracts the IRN from the verified source evidence. It reads all uniqueness keys before writing the registration. An authorized retry with the same request digest recovers the original result. A different payload under the same operation ID is rejected.
+The worker calls `AssetContract.RegisterAsset` with a stable operation ID. Chaincode verifies the issuer and originator signatures over the same statement and resolves the verified reference through the claim alias records. It checks canonical reference and asset ID uniqueness before writing. An authorized retry with the same request digest recovers the original result. A different payload under the same operation ID is rejected.
 
 After a confirmed commit, Harvey creates the registered asset projection and shows **Registered · Awaiting Tata acknowledgement**. For an uncertain outcome, check commit status and use `QueryContract.ReadRegistrationResult` for a scoped lookup. `QueryContract.ReadAsset` returns the confirmed asset. Participant signing keys and issuer trust are administered through `IdentityContract.RegisterParticipantSigningKey` and `GovernanceContract.RegisterIssuerKey`. The exact signing bytes and private proof delivery on the pinned Drunix version still require confirmation. The post-registration pipeline begins at step 6 below. See the [invoice flow plan](planning_and_integration/invoice_flow.md) and [Go chaincode planner, §3.6](Chaincode%20Build%20Plan%20and%20Architecture%20Corrections%20%28Drunix%20facts%20applied%29.md).
 

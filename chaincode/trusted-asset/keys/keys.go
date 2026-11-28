@@ -11,10 +11,6 @@ func Asset(stub CompositeKeyCreator, assetID string) (string, error) {
 	return Composite(stub, "ASSET", assetID)
 }
 
-func Claim(stub CompositeKeyCreator, assetTypeCode, fingerprint string) (string, error) {
-	return Composite(stub, "CLAIM", assetTypeCode, fingerprint)
-}
-
 func ExternalReference(stub CompositeKeyCreator, namespace, verifiedReference string) (string, error) {
 	return Composite(stub, "EXTREF", namespace, verifiedReference)
 }

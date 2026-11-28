@@ -10,30 +10,18 @@ import (
 
 func validateDefinition(ctx Context, definition model.Definition) error {
 	workflow := definition.Workflow
-	switch definition.EvidenceFormat {
-	case engine.InvoiceEvidenceFormat:
-		if definition.TypeCode != "INVOICE" || definition.ClaimNamespace != "" || definition.IssuerKeyID != "" ||
-			(workflow != nil && (!workflow.RequirePayerAcknowledgement || workflow.ValuationKeyID == "" ||
-				workflow.UnitSupplyRule != model.SupplyAtOffering)) {
-			return errors.New("ERR_UNSUPPORTED_DEFINITION")
-		}
-		if workflow == nil {
-			return nil
-		}
-	case engine.RailEvidenceFormat:
-		if workflow == nil || !engine.IsRuleCode(definition.ClaimNamespace) || definition.IssuerKeyID == "" {
-			return errors.New("ERR_UNSUPPORTED_DEFINITION")
-		}
-		key, err := readControl[model.SigningKey](ctx, "ISSUERKEY", definition.IssuerKeyID)
-		if err != nil {
-			return err
-		}
-		if key == nil || key.Revoked {
-			return errors.New("ERR_UNTRUSTED_KEY")
-		}
-	default:
+	if definition.EvidenceFormat != engine.RailEvidenceFormat || workflow == nil ||
+		!engine.IsRuleCode(definition.ClaimNamespace) || definition.IssuerKeyID == "" {
 		return errors.New("ERR_UNSUPPORTED_DEFINITION")
 	}
+	key, err := readControl[model.SigningKey](ctx, "ISSUERKEY", definition.IssuerKeyID)
+	if err != nil {
+		return err
+	}
+	if key == nil || key.Revoked {
+		return errors.New("ERR_UNTRUSTED_KEY")
+	}
+
 	minimum, minErr := engine.ParseQuantity(workflow.MinUnits, 1)
 	maximum, maxErr := engine.ParseQuantity(workflow.MaxUnits, 1)
 	if minErr != nil || maxErr != nil || minimum > maximum || workflow.CustodianOrgID == "" ||

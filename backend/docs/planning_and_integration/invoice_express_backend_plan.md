@@ -159,7 +159,14 @@ QueryContract.ReadRegistrationResult({submitterScope,operationId}) → {found:bo
 QueryContract.ReadAsset(assetId) → current Asset
 ~~~
 
-Build SignedSubmission {channelId,request,attributes} using Go struct order with empty strings in sourceEvidence before signing. The supplier signs domain harvey.register-asset.v1, zero byte, exact compact JSON bytes. attributes has supplierGstin,buyerGstin,financialYear,documentType,documentNumber,faceValueMinor,currency,issueDate,maturityDate in order. The fixture issuer signs {irn,attributes} in domain harvey.invoice-evidence.v1 and returns {payloadBase64,signatureBase64}. Hash the original issuer envelope, fill sourceEvidence and pass both original signed inputs. The Go verifier handles HARVEY_SIGNED_INVOICE_V1. A real verifier needs supported issuer evidence and trust configuration. See [registration types](../../../chaincode/trusted-asset/model/registration.go) and [evidence definitions](../../../chaincode/trusted-asset/model/evidence.go).
+Invoices and municipal bonds both use `HARVEY_RAIL_STATEMENT_V1`. The approved definition pins an evidence issuer and claim namespace. The issuer verifies the underlying source documents before signing.
+
+1. Build the `RegistrationStatement` using the field order and JSON tags in `model/rail.go`. Set `request.sourceEvidence` to the configured issuer ID, key ID and format, with only `hash` empty. Include the verified reference, namespace, fixed unit terms where applicable, and schedule if supplied.
+2. The originator and issuer sign the same compact JSON bytes with Ed25519. Prefix the originator bytes with `harvey.rail-originator.v1` and the issuer bytes with `harvey.rail-statement.v1`, followed by a zero byte in each case.
+3. Wrap the issuer statement bytes and signature in a `SignedEvidenceEnvelope` using standard padded Base64. Set the submitted request's `sourceEvidence.hash` to the lowercase SHA-256 hex digest of that envelope.
+4. Send the request as one JSON argument. Put the originator key and signature in `supplierApproval`, the shared statement bytes in `signedSubmissionBase64`, and the issuer envelope in `issuerSignedEvidenceBase64`, using Base64 for the encoded proof values. Pass the resulting proof JSON through the proposal's `registrationProof` transient entry to authorized endorsers.
+
+Chaincode checks the signed statement and reserves the resolved canonical reference and asset ID in the same transaction. Asset-specific source validation and claim fingerprint calculation happen upstream. The canonical ledger reference, including any governance-approved alias, is the duplicate check across asset labels and applications.
 
 **Proposed post-registration calls.** For asset writes, B = {operationId,assetId,expectedLedgerVersion}. Each row extends B unless a different argument is shown. W = {operationId,assetId,ledgerVersion,state,recordId}. Place signature/evidence bytes in restricted transient input and bind their digest and signer to the signed operation. Finalize byte encoding and contract namespaces in cross-language fixtures before integration.
 

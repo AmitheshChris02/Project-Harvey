@@ -2,7 +2,6 @@ package contract
 
 import (
 	"errors"
-	"strings"
 
 	"github.com/hyperledger/fabric-contract-api-go/v2/contractapi"
 	"trustedasset/authz"
@@ -60,7 +59,7 @@ func (c *GovernanceContract) UpsertParticipant(ctx Context, value model.Particip
 	if err := requireGovernance(ctx); err != nil {
 		return err
 	}
-	if value.ID == "" || value.GSTIN != strings.ToUpper(value.GSTIN) || value.RegistrarIdentity == "" {
+	if value.ID == "" || value.RegistrarIdentity == "" {
 		return errors.New("ERR_INVALID_PARTICIPANT")
 	}
 	key, err := controlKey(ctx, "PART", value.ID)
@@ -95,22 +94,6 @@ func (c *GovernanceContract) ActivateDefinition(ctx Context, value model.Definit
 		return err
 	}
 	return write(ctx, key, value)
-}
-
-// PinLegacyInvoiceWorkflow assigns review rules to a pre-upgrade invoice definition.
-func (c *GovernanceContract) PinLegacyInvoiceWorkflow(ctx Context, version int, workflow model.Workflow) error {
-	if err := requireGovernance(ctx); err != nil {
-		return err
-	}
-	if version <= 0 || !workflow.RequirePayerAcknowledgement ||
-		workflow.UnitSupplyRule != model.SupplyAtOffering || workflow.ValuationKeyID == "" {
-		return errors.New("ERR_UNSUPPORTED_DEFINITION")
-	}
-	definition := model.Definition{TypeCode: "INVOICE", Version: version, EvidenceFormat: engine.InvoiceEvidenceFormat, Workflow: &workflow}
-	if err := validateDefinition(ctx, definition); err != nil {
-		return err
-	}
-	return pinDefinition(ctx, definition)
 }
 
 func (c *GovernanceContract) RegisterIssuerKey(ctx Context, req KeyRequest) error {

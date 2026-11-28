@@ -12,8 +12,6 @@ import (
 	"trustedasset/model"
 )
 
-const InvoiceEvidenceFormat = "HARVEY_SIGNED_INVOICE_V1"
-
 func Digest(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
@@ -47,21 +45,7 @@ func VerifySignature(domain string, payload []byte, encodedSignature string, key
 	return nil
 }
 
-func VerifySource(raw []byte, key model.SigningKey) (model.InvoiceEvidence, error) {
-	var envelope model.SignedInvoiceEvidence
-	var evidence model.InvoiceEvidence
-	if err := DecodeCanonical(raw, &envelope); err != nil {
-		return evidence, err
-	}
-	payload, err := base64.StdEncoding.DecodeString(envelope.PayloadBase64)
-	if err != nil {
-		return evidence, err
-	}
-	if err := VerifySignature("harvey.invoice-evidence.v1", payload, envelope.SignatureBase64, key); err != nil {
-		return evidence, err
-	}
-	if err := DecodeCanonical(payload, &evidence); err != nil {
-		return evidence, err
-	}
-	return evidence, nil
+func IsDigest(value string) bool {
+	decoded, err := hex.DecodeString(value)
+	return err == nil && len(decoded) == sha256.Size && hex.EncodeToString(decoded) == value
 }

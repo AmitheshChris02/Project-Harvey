@@ -94,7 +94,7 @@ Use integer minor units for money and 32-byte digests in PostgreSQL. Validate po
 
 ## Proposed Drunix payloads
 
-**Agreed registration boundary.** Express calls `AssetContract.RegisterAsset` once for the signed submission version. Within that transaction, chaincode authorizes the caller, checks the scoped operation ID, loads the approved definition, verifies SteelCo's signature and the issuer's original signed evidence, and compares the authenticated particulars. It derives the invoice fingerprint from supplier GSTIN, financial year, document type, and document number. It reads the proposed asset ID, fingerprint key, and verified IRN key before writing. A valid commit creates the asset in `AWAITING_PAYER_ACKNOWLEDGEMENT`, anchors the document hash, reserves both unique references, and saves the operation result together.
+**Agreed registration boundary.** Express submits one signed registration statement. Chaincode checks authorization, definition, signatures and canonical reference uniqueness. A valid commit for the invoice enters the payer acknowledgement gate and writes the asset and operation receipt.
 
 An identical retry returns the original result to an authorized caller. A changed payload under the same operation ID produces a conflict. After an uncertain outcome, Express checks commit status and can call `QueryContract.ReadRegistrationResult` with the original operation ID. A missing result alone cannot establish failure. `QueryContract.ReadAsset` returns confirmed shared state. See the [Go planner, §3.6](../Chaincode%20Build%20Plan%20and%20Architecture%20Corrections%20%28Drunix%20facts%20applied%29.md) for trust administration and implementation responsibilities.
 
@@ -189,88 +189,16 @@ The registration proof is a separate logical payload for authorized endorsers. U
 
 ### Implemented registration wire format
 
-The first implementation accepts `HARVEY_SIGNED_INVOICE_V1`, a signed invoice fixture format. Its issuer key is enrolled through governance. Native GST portal signatures and issuer formats require a separate verifier.
+Invoices and municipal bonds both use `HARVEY_RAIL_STATEMENT_V1`. The approved definition pins an evidence issuer and claim namespace. The issuer verifies the underlying source documents before signing.
 
-- Send the registration request as one JSON argument and put the JSON-encoded `RegistrationProof` in the proposal's transient map under `registrationProof`. The network configuration must restrict that proposal to authorized endorsers.
-- Encode signed payloads as the exact compact JSON emitted by Go's `json.Marshal` for the structs in `model/evidence.go`. Sign with Ed25519 over the UTF-8 domain string, one zero byte, and the exact payload bytes. Use standard padded Base64 for proof bytes, public keys and signatures.
-- The supplier signs `SignedSubmission` with domain `harvey.register-asset.v1`. Allocate the asset, operation and submission-version IDs before signing. At signing time all four fields of `request.sourceEvidence` are empty strings. Express fills them after obtaining the issuer response.
-- The issuer signs `InvoiceEvidence` with domain `harvey.invoice-evidence.v1`. Wrap the payload and signature as `SignedInvoiceEvidence`. The registration evidence hash is the lowercase SHA-256 hex digest of the original envelope bytes. The attributes hash covers the canonical `InvoiceAttributes` JSON. The claim fingerprint covers the zero-byte-separated sequence `harvey.invoice.claim.v1`, supplier GSTIN, financial year, document type and document number.
-- Configure the same `HARVEY_BOOTSTRAP_IDENTITY` in each chaincode runtime. Obtain that identity using `IdentityContract.ReadCallerIdentity` with the deployment credential. The configured identity calls `BootstrapGovernance`, then governance admits parties, activates the invoice definition, and enrolls keys. Participant key enrollment verifies an Ed25519 signature over the compact `SigningKey` JSON in domain `harvey.enroll-signer.v1`. The originator's participant record identifies the Fabric caller permitted to register on its behalf.
+1. Build the `RegistrationStatement` using the field order and JSON tags in `model/rail.go`. Set `request.sourceEvidence` to the configured issuer ID, key ID and format, with only `hash` empty. Include the verified reference, namespace, fixed unit terms where applicable, and schedule if supplied.
+2. The originator and issuer sign the same compact JSON bytes with Ed25519. Prefix the originator bytes with `harvey.rail-originator.v1` and the issuer bytes with `harvey.rail-statement.v1`, followed by a zero byte in each case.
+3. Wrap the issuer statement bytes and signature in a `SignedEvidenceEnvelope` using standard padded Base64. Set the submitted request's `sourceEvidence.hash` to the lowercase SHA-256 hex digest of that envelope.
+4. Send the request as one JSON argument. Put the originator key and signature in `supplierApproval`, the shared statement bytes in `signedSubmissionBase64`, and the issuer envelope in `issuerSignedEvidenceBase64`, using Base64 for the encoded proof values. Pass the resulting proof JSON through the proposal's `registrationProof` transient entry to authorized endorsers.
 
-The module root is `chaincode/trusted-asset/` at the repository root. The following filenames and signatures specify the planned invoice registration implementation. Upload, extraction, source lookup, and commit polling run in the backend. Post-registration actions have their own payloads above.
+Chaincode checks the signed statement and reserves the resolved canonical reference and asset ID in the same transaction. Asset-specific source validation and claim fingerprint calculation happen upstream. The canonical ledger reference, including any governance-approved alias, is the duplicate check across asset labels and applications.
 
-### Files and types
-
-| Path under the module root | Contents |
-| --- | --- |
-| `go.mod`, `main.go` | Module `trustedasset`. `func main()` constructs and starts the chaincode with the asset, identity, governance, approval and query contracts. It has no return value. |
-| `model/registration.go` | `RegisterAssetRequest` matches the public registration payload above. `RegistrationProof` matches its private proof payload. `RegistrationReceipt` stores the request digest and original `WriteResult`. |
-| `model/asset.go`, `model/definition.go`, `model/control.go` | Ledger types `Asset`, `AssetTypeDefinition` and `ParticipantRecord`. The active definition selects the claim identity rule, acceptable issuer evidence and initial state. |
-| `model/identity.go` | `Caller`, `SigningKey`, `ParticipantKeyRequest`, `IssuerKeyRequest` and `RevokeKeyRequest`. Key requests identify the principal, key ID, algorithm, public key, permitted purpose and validity window. Participant enrollment also carries proof of possession. Revocation identifies the key and reason. |
-| `model/evidence.go` | `VerifiedInvoiceEvidence` holds authenticated supplier GSTIN, payer GSTIN, document type, number, financial year, IRN and the particulars covered by the signed format. `ClaimIdentity` holds fingerprint, external reference namespace and reference. |
-| `model/result.go` | `WriteResult` carries operation ID, asset ID where applicable, application ledger version, state and record ID. `RegistrationLookup` carries `Found bool` and optional `Result *WriteResult`. |
-| `contract/asset.go`, `contract/identity.go`, `contract/governance.go`, `contract/query.go` | Public Gateway methods listed below. Governance and identity setup reuse the planner's participant admission, identity enrollment, and definition activation functions. |
-| `contract/idempotency.go`, `keys/keys.go`, `events/events.go` | Scoped replay handling, composite-key construction and event emission. |
-| `authz/identity.go`, `authz/policy.go` | Resolve the authenticated Drunix caller and enforce registration authority. |
-| `engine/registration.go`, `engine/evidence.go` | Deterministic checks for signed submissions, source evidence, and claim identity. |
-| `tests/registration_test.go`, `tests/registration_network_test.go` | Table-driven signature, duplicate, authorization and retry cases. Network cases cover simultaneous claims, endorsement privacy and confirmed commit outcomes. |
-
-### Public contract signatures
-
-In these signatures `Context` is a Go type alias for `contractapi.TransactionContextInterface` from the v2 Fabric Contract API. Declare the alias in `contract/context.go`. Request structs are single JSON arguments. JSON field names follow the payloads above. Accept monetary minor units as decimal strings on the wire and validate them before conversion to `int64`.
-
-```go
-// contract/asset.go
-func (c *AssetContract) RegisterAsset(ctx Context, req model.RegisterAssetRequest) (*model.WriteResult, error)
-
-// contract/query.go
-func (c *QueryContract) ReadAsset(ctx Context, assetID string) (*model.Asset, error)
-func (c *QueryContract) ReadRegistrationResult(ctx Context, req model.RegistrationLookupRequest) (*model.RegistrationLookup, error)
-
-// contract/identity.go
-func (c *IdentityContract) RegisterParticipantSigningKey(ctx Context, req model.ParticipantKeyRequest) (*model.WriteResult, error)
-func (c *IdentityContract) RevokeParticipantSigningKey(ctx Context, req model.RevokeKeyRequest) (*model.WriteResult, error)
-
-// contract/governance.go
-func (c *GovernanceContract) RegisterIssuerKey(ctx Context, req model.IssuerKeyRequest) (*model.WriteResult, error)
-func (c *GovernanceContract) RevokeIssuerKey(ctx Context, req model.RevokeKeyRequest) (*model.WriteResult, error)
-```
-
-Define `RegistrationLookupRequest` in `model/registration.go` with submitter scope and operation ID. Authorize access to that scope before returning a receipt. A missing authorized lookup returns `Found: false`. A failed write returns a nil result and a stable contract error. A successful write returns a **proposed** result during endorsement. Express waits for valid commit status before publishing the registered state. Rotation enrolls a new key ID and retains the old key's history.
-
-### Registration internals and return types
-
-The following package-local responsibilities form the body of `RegisterAsset`. In the cross-package signatures below, `TxContext` denotes the full `contractapi.TransactionContextInterface` type. Use the SDK type directly outside the contract package.
-
-```go
-// authz/identity.go and authz/policy.go
-func ResolveCaller(ctx TxContext) (model.Caller, error)
-func RequireRegistration(caller model.Caller, originatorID string) error
-
-// contract/idempotency.go
-func readReceipt(ctx Context, scope, operationID string) (*model.RegistrationReceipt, error)
-
-// contract/asset.go
-func readRegistrationProof(ctx Context) (model.RegistrationProof, error)
-func ensureRegistrationKeysFree(ctx Context, assetID string, claim model.ClaimIdentity, typeCode string) error
-func writeRegistration(ctx Context, asset model.Asset, claim model.ClaimIdentity, scope string, receipt model.RegistrationReceipt) error
-
-// engine/evidence.go
-func VerifySupplierApproval(req model.RegisterAssetRequest, proof model.RegistrationProof, key model.SigningKey, channelID string, at time.Time) error
-func VerifyGSTInvoiceEvidence(raw []byte, key model.SigningKey, at time.Time) (model.VerifiedInvoiceEvidence, error)
-
-// engine/registration.go
-func MatchInvoice(req model.RegisterAssetRequest, proof model.RegistrationProof, evidence model.VerifiedInvoiceEvidence, definition model.AssetTypeDefinition) (model.ClaimIdentity, error)
-
-// keys/keys.go and events/events.go
-func Composite(ctx TxContext, objectType string, parts ...string) (string, error)
-func EmitAssetRegistered(ctx TxContext, result model.WriteResult) error
-```
-
-1. Resolve and authorize the caller. Bind the scoped operation ID to a digest of the request and its proof references. For an identical replay, return the stored result. Reject reuse with different content.
-2. Load the active definition, admitted participants and approved signer and issuer keys from ledger state. Read the private proof from the authorized proposal input. Verify the supplier's signed action and the issuer's original signature using the transaction timestamp and applicable key policy.
-3. Match the authenticated particulars against the reviewed submission. Recompute its hashes and derive the claim fingerprint and verified external reference. Reject a mismatch before producing any state changes.
-4. Read all three uniqueness keys. Stage the asset, claim lookup, external-reference lookup and operation receipt together and emit one event. Propagate any read, write or event error. Concurrent registrations that observed the same absent key are resolved at commit validation.
+The module lives under chaincode/trusted-asset. See contract/asset.go for registration and ngine/statement.go for both signature checks. Governance admits parties, enrolls signing keys, and activates a definition that pins issuer and workflow. The initial state follows the definition. Express publishes the result after a valid commit and uses QueryContract.ReadRegistrationResult to recover the original result after an uncertain submission.
 
 ## Financing route selection after valuation
 
