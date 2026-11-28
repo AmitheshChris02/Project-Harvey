@@ -18,7 +18,6 @@ import { Hero3DStage } from "./Hero3DStage";
 import { DvPSimulator } from "./DvPSimulator";
 import { LifecycleExplorer } from "./LifecycleExplorer";
 import { WorkspacesShowcase } from "./WorkspacesShowcase";
-import { DemoRolesGrid } from "./DemoRolesGrid";
 import { useAuth } from "../../app/providers";
 
 export const LandingPage: React.FC = () => {
@@ -70,8 +69,8 @@ export const LandingPage: React.FC = () => {
             <button onClick={() => scrollTo("workspaces")} className="hover:text-teal-400 transition">
               Three Workspaces
             </button>
-            <button onClick={() => scrollTo("demo-roles")} className="hover:text-teal-400 transition">
-              Demo Personas
+            <button onClick={() => nav("/signup")} className="hover:text-teal-400 transition">
+              Create account
             </button>
             <a
               href="http://localhost:3001/api-docs"
@@ -108,10 +107,10 @@ export const LandingPage: React.FC = () => {
                   Sign In
                 </button>
                 <button
-                  onClick={() => scrollTo("demo-roles")}
+                  onClick={() => nav("/signup")}
                   className="flex items-center gap-1 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-teal-600 text-white hover:bg-teal-500 transition shadow"
                 >
-                  1-Click Demo <Sparkles size={12} className="text-white" />
+                  Get started <Sparkles size={12} className="text-white" />
                 </button>
               </div>
             )}
@@ -159,10 +158,10 @@ export const LandingPage: React.FC = () => {
               {/* Simplified Action Row */}
               <div className="flex flex-wrap items-center justify-center lg:justify-start gap-3 pt-1">
                 <button
-                  onClick={() => (user ? nav("/marketplace") : scrollTo("demo-roles"))}
+                  onClick={() => (user ? nav("/marketplace") : nav("/signup"))}
                   className="flex items-center gap-2 px-5 py-3 rounded-xl text-xs font-bold bg-teal-600 text-white hover:bg-teal-500 transition shadow-lg shadow-teal-500/20 transform hover:-translate-y-0.5"
                 >
-                  {user ? "Open Live Marketplace" : "Launch Interactive Demo"} <ArrowRight size={14} />
+                  {user ? "Open Live Marketplace" : "Create an account"} <ArrowRight size={14} />
                 </button>
 
                 <button
@@ -189,7 +188,7 @@ export const LandingPage: React.FC = () => {
 
             {/* Right 3D Showcase Card */}
             <div className="lg:col-span-5">
-              <Hero3DStage onExploreAsset={(id) => (user ? nav(`/marketplace/assets/${id}`) : scrollTo("demo-roles"))} />
+              <Hero3DStage onExploreAsset={(id) => (user ? nav(`/marketplace/assets/${id}`) : nav("/signup"))} />
             </div>
           </div>
         </div>
@@ -293,11 +292,7 @@ export const LandingPage: React.FC = () => {
         <WorkspacesShowcase onLaunchWorkspace={handleLaunchWorkspace} />
       </section>
 
-      {/* ──────────────── 8. 1-CLICK DEMO ROLES ──────────────── */}
-      <section id="demo-roles" className="py-12 max-w-7xl mx-auto px-4 lg:px-8">
-        <DemoRolesGrid />
-      </section>
-
+      {/* ──────────────── 8. REGULATORY PILLARS ──────────────── */}
       {/* ──────────────── 9. REGULATORY PILLARS ──────────────── */}
       <section className="py-16 border-t border-white/10 bg-[#070d18]">
         <div className="max-w-7xl mx-auto px-4 lg:px-8">
@@ -360,8 +355,8 @@ export const LandingPage: React.FC = () => {
             <a href="http://localhost:3001/api-docs" target="_blank" rel="noreferrer" className="hover:text-white transition">
               Swagger API
             </a>
-            <button onClick={() => scrollTo("demo-roles")} className="hover:text-white transition">
-              Demo Personas
+            <button onClick={() => nav("/signup")} className="hover:text-white transition">
+              Create account
             </button>
             <button onClick={() => scrollTo("hero")} className="hover:text-white transition">
               Back to Top &uarr;

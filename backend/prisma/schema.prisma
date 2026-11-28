@@ -10,14 +10,19 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum AccountType {
+  INDIVIDUAL
+  ORGANIZATION
+}
+
 model User {
   id                  String   @id @default(uuid())
   email               String   @unique
   name                String
   passwordHash        String
+  accountType         AccountType @default(ORGANIZATION)
   organizationId      String
   organization        Organization @relation(fields: [organizationId], references: [id])
-  roleAssignments     UserRoleAssignment[]
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 }
@@ -32,35 +37,6 @@ model Organization {
   ledgerParticipantId  String? @unique
   financialInstitution Boolean @default(false)
   kycStatus            String  @default("APPROVED")
-}
-
-model Role {
-  id          String               @id @default(uuid())
-  name        String               @unique
-  permissions RolePermission[]
-  assignments UserRoleAssignment[]
-}
-
-model Permission {
-  id    String           @id @default(uuid())
-  name  String           @unique
-  roles RolePermission[]
-}
-
-model RolePermission {
-  roleId       String
-  permissionId String
-  role         Role       @relation(fields: [roleId], references: [id])
-  permission   Permission @relation(fields: [permissionId], references: [id])
-  @@id([roleId, permissionId])
-}
-
-model UserRoleAssignment {
-  userId String
-  roleId String
-  user   User @relation(fields: [userId], references: [id])
-  role   Role @relation(fields: [roleId], references: [id])
-  @@id([userId, roleId])
 }
 
 model Asset {

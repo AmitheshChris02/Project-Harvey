@@ -36,20 +36,12 @@ async function upsertOrg(name: string, mspId: string) {
   });
 }
 
-async function upsertRole(name: string) {
-  return prisma.role.upsert({
-    where: { name },
-    update: {},
-    create: { id: id(), name },
-  });
-}
-
 async function upsertUser(
   email: string,
   plainPassword: string,
   name: string,
   orgId: string,
-  roleId: string,
+  accountType: 'INDIVIDUAL' | 'ORGANIZATION',
 ) {
   const existing = await prisma.user.findUnique({ where: { email } });
   if (existing) {
@@ -64,7 +56,7 @@ async function upsertUser(
       email,
       passwordHash,
       organizationId: orgId,
-      roleAssignments: { create: { roleId } },
+      accountType,
     },
   });
   console.log(`  + created user: ${email}`);
@@ -81,39 +73,21 @@ async function main() {
   // ── Organisations ────────────────────────────────────────────────────────
   const orgSteelco   = await upsertOrg('SteelCo Pvt Ltd',              'MarketParticipantMSP');
   const orgTata      = await upsertOrg('Tata Motors',                   'MarketParticipantMSP');
-  const orgCiti      = await upsertOrg('Citibank',                      'CitiMSP');
-  const orgHdfc      = await upsertOrg('HDFC Bank',                     'MarketParticipantMSP');
   const orgChennai   = await upsertOrg('Chennai Municipal Corporation', 'MarketParticipantMSP');
   const orgInvestor  = await upsertOrg('Priya Capital',                 'MarketParticipantMSP');
-  const orgNpci      = await upsertOrg('NPCI',                          'MarketParticipantMSP');
-  const orgVerifier  = await upsertOrg('TASR Verifier',                 'MarketParticipantMSP');
 
   console.log('✓ Organisations ready');
 
   // ── Roles ─────────────────────────────────────────────────────────────────
-  const roleOriginator       = await upsertRole('ORIGINATOR');
-  const roleObligor          = await upsertRole('OBLIGOR');
-  const roleCitiBuyer        = await upsertRole('CITI_BUYER');
-  const roleBankFinancier    = await upsertRole('BANK_FINANCIER');
-  const roleMunicipalIssuer  = await upsertRole('MUNICIPAL_ISSUER');
-  const rolePublicInvestor   = await upsertRole('PUBLIC_INVESTOR');
-  const roleCitiOps          = await upsertRole('CITI_OPERATIONS');
-  const roleNetworkAdmin     = await upsertRole('NETWORK_ADMIN');
-  const roleVerifier         = await upsertRole('VERIFIER');
-
   console.log('✓ Roles ready');
 
   // ── Users ────────────────────────────────────────────────────────────────
   // Password for every seed account: Password123
-  const steelcoUser  = await upsertUser('steelco@tasr.demo',   'Password123', 'SteelCo Admin',              orgSteelco.id,  roleOriginator.id);
-  const tataUser     = await upsertUser('tata@tasr.demo',      'Password123', 'Tata Motors Reviewer',       orgTata.id,     roleObligor.id);
-  const citiUser     = await upsertUser('citi@tasr.demo',      'Password123', 'Citi Buyer Desk',            orgCiti.id,     roleCitiBuyer.id);
-  const hdfcUser     = await upsertUser('hdfc@tasr.demo',      'Password123', 'HDFC Financing Desk',        orgHdfc.id,     roleBankFinancier.id);
-  const chennaiUser  = await upsertUser('chennai@tasr.demo',   'Password123', 'Chennai Issuer',             orgChennai.id,  roleMunicipalIssuer.id);
-  const priyaUser    = await upsertUser('priya@tasr.demo',     'Password123', 'Priya Raman',                orgInvestor.id, rolePublicInvestor.id);
-  const citiOpsUser  = await upsertUser('citiops@tasr.demo',   'Password123', 'Citi Operations',            orgCiti.id,     roleCitiOps.id);
-  const adminUser    = await upsertUser('admin@tasr.demo',     'Password123', 'NPCI Admin',                 orgNpci.id,     roleNetworkAdmin.id);
-  const verifierUser = await upsertUser('verifier@tasr.demo',  'Password123', 'TASR Verifier',              orgVerifier.id, roleVerifier.id);
+  const steelcoUser = await upsertUser('organization@harvey.demo', 'Password123', 'SteelCo Administrator', orgSteelco.id, 'ORGANIZATION');
+  const priyaUser = await upsertUser('individual@harvey.demo', 'Password123', 'Priya Raman', orgInvestor.id, 'INDIVIDUAL');
+  // Counterparty organizations remain as asset facts; only the two account
+  // types above receive seed logins.
+  const chennaiUser = steelcoUser;
 
   console.log('✓ Users ready\n');
 
@@ -355,17 +329,8 @@ async function main() {
 
   console.log('\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
   console.log('Demo login credentials (password: Password123)\n');
-  console.log('  CITI_VALUATION  citival@tasr.demo');
-  console.log('  CITI_OPERATIONS citichecker@tasr.demo (payout checker)');
-  console.log('  ORIGINATOR      steelco@tasr.demo');
-  console.log('  OBLIGOR         tata@tasr.demo');
-  console.log('  CITI_BUYER      citi@tasr.demo');
-  console.log('  BANK_FINANCIER  hdfc@tasr.demo');
-  console.log('  MUNICIPAL_ISSUER  chennai@tasr.demo');
-  console.log('  PUBLIC_INVESTOR priya@tasr.demo');
-  console.log('  CITI_OPERATIONS citiops@tasr.demo');
-  console.log('  NETWORK_ADMIN   admin@tasr.demo');
-  console.log('  VERIFIER        verifier@tasr.demo');
+  console.log('  ORGANIZATION  organization@harvey.demo');
+  console.log('  INDIVIDUAL    individual@harvey.demo');
   console.log('\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
 }
 

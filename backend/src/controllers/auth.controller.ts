@@ -4,37 +4,30 @@ import { SignJWT } from 'jose';
 import prisma from '../config/prisma';
 import { ROLE_PERMISSIONS, ROLE_DEFAULT_WORKSPACE, ROLE_ALLOWED_WORKSPACES } from '../config/permissions';
 import type { AppRole } from '../types';
-import { config } from '../config/env';
 
 const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET ?? 'dev-secret-change-me');
 const JWT_EXPIRY = '8h';
 
-const ALL_ROLES: AppRole[] = [
-  'ORIGINATOR', 'OBLIGOR', 'BANK_FINANCIER', 'CITI_BUYER',
-  'MUNICIPAL_ISSUER', 'PUBLIC_INVESTOR', 'CITI_OPERATIONS', 'CITI_VALUATION',
-  'REGULATOR_OBSERVER', 'NETWORK_ADMIN', 'VERIFIER',
-];
+type AccountType = 'INDIVIDUAL' | 'ORGANIZATION';
+const accountRole = (accountType: AccountType): AppRole =>
+  accountType === 'INDIVIDUAL' ? 'PUBLIC_INVESTOR' : 'ORIGINATOR';
 
 // POST /api/auth/register
 export async function register(req: Request, res: Response, next: NextFunction) {
   try {
-    const { name, email, password, role, organizationName } = req.body as {
-      name: string; email: string; password: string; role: AppRole; organizationName: string;
+    const { name, email, password, accountType, organizationName } = req.body as {
+      name: string; email: string; password: string; accountType: AccountType; organizationName: string;
     };
 
-    if (!name || !email || !password || !role || !organizationName) {
-      res.status(400).json({ error: 'name, email, password, role and organizationName are required' });
+    if (!name || !email || !password || !accountType || !organizationName) {
+      res.status(400).json({ error: 'name, email, password, accountType and organizationName are required' });
       return;
     }
-    if (!ALL_ROLES.includes(role)) {
-      res.status(400).json({ error: `Invalid role. Must be one of: ${ALL_ROLES.join(', ')}` });
+    if (accountType !== 'INDIVIDUAL' && accountType !== 'ORGANIZATION') {
+      res.status(400).json({ error: 'accountType must be INDIVIDUAL or ORGANIZATION' });
       return;
     }
-    // Privileged roles come from governance, not from the caller (plan decision D12).
-    if (!config().ALLOW_OPEN_ROLE_SIGNUP && role !== 'PUBLIC_INVESTOR') {
-      res.status(403).json({ error: { code: 'ROLE_REQUIRES_GOVERNANCE', message: 'Only PUBLIC_INVESTOR accounts can self-register' } });
-      return;
-    }
+    const role = accountRole(accountType);
 
     const existing = await prisma.user.findUnique({ where: { email } });
     if (existing) {
@@ -43,18 +36,11 @@ export async function register(req: Request, res: Response, next: NextFunction) 
     }
 
     // Upsert organization
-    const mspId = ['CITI_BUYER', 'CITI_OPERATIONS'].includes(role) ? 'CitiMSP' : 'MarketParticipantMSP';
+    const mspId = 'MarketParticipantMSP';
     const org = await prisma.organization.upsert({
       where: { name: organizationName },
       update: {},
       create: { name: organizationName, mspId },
-    });
-
-    // Upsert role record
-    const roleRecord = await prisma.role.upsert({
-      where: { name: role },
-      update: {},
-      create: { name: role },
     });
 
     const passwordHash = await bcrypt.hash(password, 12);
@@ -64,7 +50,7 @@ export async function register(req: Request, res: Response, next: NextFunction) 
         email,
         passwordHash,
         organizationId: org.id,
-        roleAssignments: { create: { roleId: roleRecord.id } },
+        accountType,
       },
     });
 
@@ -84,10 +70,7 @@ export async function login(req: Request, res: Response, next: NextFunction) {
 
     const user = await prisma.user.findUnique({
       where: { email },
-      include: {
-        organization: true,
-        roleAssignments: { include: { role: true } },
-      },
+      include: { organization: true },
     });
 
     if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
@@ -95,11 +78,7 @@ export async function login(req: Request, res: Response, next: NextFunction) {
       return;
     }
 
-    const role = user.roleAssignments[0]?.role.name as AppRole;
-    if (!role) {
-      res.status(403).json({ error: 'No role assigned to this user' });
-      return;
-    }
+    const role = accountRole(user.accountType as AccountType);
 
     const token = await buildToken(user.id, user.name, user.email, role, user.organization.id, user.organization.name, user.organization.mspId);
     res.json({ token, user: buildUserPayload(user.id, user.name, user.email, role, user.organization.id, user.organization.name, user.organization.mspId) });

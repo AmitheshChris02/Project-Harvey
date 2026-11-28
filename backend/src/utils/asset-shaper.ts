@@ -171,6 +171,8 @@ export async function shapeAsset(asset: PrismaAssetFull): Promise<FrontendAsset>
       disputeReason: d.disputeReason ?? undefined,
       purchaseStatus: d.purchaseStatus,
     };
+    // Use the business-facing invoice number, never the internal UUID, in UI titles.
+    result.title = `${issuerName} — ${obligorName} | Invoice ${d.invoiceNumber}`;
   }
 
   // ── Bond details ──────────────────────────────────────────────────────────

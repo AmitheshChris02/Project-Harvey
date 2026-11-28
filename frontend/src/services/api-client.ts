@@ -6,11 +6,15 @@
  */
 import type { Asset, User, Listing, BusinessTransaction, BondHolding, PurchaseRequest, PurchaseOffer } from '../types';
 import { mock } from './mock';
+import type { DirectOffer } from '../types/offer';
 
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 
 let tokenProvider: () => string | null = () => null;
 export const setTokenProvider = (fn: () => string | null) => { tokenProvider = fn; };
+
+let unauthorizedHandler: (() => void) | null = null;
+export const setUnauthorizedHandler = (fn: (() => void) | null) => { unauthorizedHandler = fn; };
 
 let _ikey = 0;
 function ikey() { return `fe-${Date.now()}-${++_ikey}`; }
@@ -27,6 +31,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   const res = await fetch(`${BASE}/api${path}`, { ...init, headers });
   if (!res.ok) {
+    if (res.status === 401 && unauthorizedHandler) {
+      unauthorizedHandler();
+      window.location.replace('/login');
+    }
     const text = await res.text();
     let msg: string;
     try { msg = (JSON.parse(text) as any).error ?? text; } catch { msg = text; }
@@ -43,6 +51,18 @@ async function fetchOfferTxId(assetId: string): Promise<string> {
 }
 
 export const api = {
+  // Demo data: direct-offer, KYC, and directory endpoints are mock-backed until deployed.
+  createDirectOffer: (invoiceAssetId: string, originatorOrgId: string, receiverOrgId: string, initialRound: Parameters<typeof mock.offersM.createOffer>[3]) => USE_MOCK ? mock.offersM.createOffer(invoiceAssetId, originatorOrgId, receiverOrgId, initialRound) : request<DirectOffer>('/offers', { method: 'POST', body: JSON.stringify({ invoiceAssetId, originatorOrgId, receiverOrgId, initialRound }) }),
+  getIncomingOffers: (orgId: string) => USE_MOCK ? mock.offersM.getOffersForOrg(orgId) : request<DirectOffer[]>(`/offers/incoming?orgId=${orgId}`),
+  getOutgoingOffers: (orgId: string) => USE_MOCK ? mock.offersM.getOffersForOrg(orgId) : request<DirectOffer[]>(`/offers/outgoing?orgId=${orgId}`),
+  getOfferDetail: (id: string) => USE_MOCK ? mock.offersM.getOffer(id) : request<DirectOffer>(`/offers/${id}`),
+  acceptDirectOffer: (id: string, round: number) => USE_MOCK ? mock.offersM.acceptOffer(id, round) : request<DirectOffer>(`/offers/${id}/accept`, { method: 'POST', body: JSON.stringify({ round }) }),
+  rejectDirectOffer: (id: string, round: number, reason?: string) => USE_MOCK ? mock.offersM.rejectOffer(id, round, reason) : request<DirectOffer>(`/offers/${id}/reject`, { method: 'POST', body: JSON.stringify({ round, reason }) }),
+  proposeCounter: (id: string, party: 'ORIGINATOR' | 'RECEIVER', round: { units: number; unitPrice: number; note?: string }) => USE_MOCK ? mock.offersM.proposeCounter(id, party, round) : request<DirectOffer>(`/offers/${id}/counter`, { method: 'POST', body: JSON.stringify({ party, ...round }) }),
+  // KYC is intentionally local until the onboarding service is deployed.
+  getKycStatus: (id: string) => mock.kycM.getKycStatus(id),
+  submitKyc: (id: string, data: Parameters<typeof mock.kycM.submitKyc>[1]) => mock.kycM.submitKyc(id, data),
+  searchOrgs: (query: string) => USE_MOCK ? mock.orgsM.searchOrgs(query) : request(`/orgs/search?q=${encodeURIComponent(query)}`),
   me: (_id: string) =>
     USE_MOCK ? mock.me(_id) : request<User>('/me'),
 
