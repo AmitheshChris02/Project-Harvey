@@ -24,7 +24,9 @@ type InvoiceEvidence struct {
 	Attributes InvoiceAttributes `json:"attributes"`
 }
 
-type SignedInvoiceEvidence struct {
+type SignedEvidenceEnvelope struct {
 	PayloadBase64   string `json:"payloadBase64"`
 	SignatureBase64 string `json:"signatureBase64"`
 }
+
+type SignedInvoiceEvidence = SignedEvidenceEnvelope

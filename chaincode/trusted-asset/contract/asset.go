@@ -3,7 +3,7 @@ package contract
 import (
 	"encoding/json"
 	"errors"
-	"strconv"
+	"slices"
 	"time"
 
 	"github.com/hyperledger/fabric-contract-api-go/v2/contractapi"
@@ -28,7 +28,7 @@ func (c *AssetContract) RegisterAsset(ctx Context, req model.RegisterAssetReques
 	if err != nil {
 		return nil, err
 	}
-	if originator == nil || !originator.Admitted || originator.RegistrarIdentity != caller {
+	if originator == nil || !originator.Admitted || (originator.RegistrarIdentity != caller && !slices.Contains(originator.AdditionalRelays, caller)) {
 		return nil, errors.New("ERR_UNAUTHORIZED")
 	}
 	receipt, receiptKey, err := receiptFor(ctx, caller, req.OperationID)
@@ -52,14 +52,6 @@ func (c *AssetContract) RegisterAsset(ctx Context, req model.RegisterAssetReques
 	if definition == nil || definition.Version != req.DefinitionVersion || definition.EvidenceFormat != req.SourceEvidence.Format {
 		return nil, errors.New("ERR_INACTIVE_DEFINITION")
 	}
-	payer, err := readControl[model.Participant](ctx, "PART", req.CounterpartyOrgID)
-	if err != nil {
-		return nil, err
-	}
-	if payer == nil || !payer.Admitted {
-		return nil, errors.New("ERR_UNADMITTED_PARTICIPANT")
-	}
-
 	proof, err := readRegistrationProof(ctx)
 	if err != nil {
 		return nil, err
@@ -75,9 +67,13 @@ func (c *AssetContract) RegisterAsset(ctx Context, req model.RegisterAssetReques
 	if supplierKey == nil || issuerKey == nil {
 		return nil, errors.New("ERR_UNTRUSTED_KEY")
 	}
-	amount, irn, err := engine.VerifyRegistration(req, proof, *supplierKey, *issuerKey, *originator, *payer, ctx.GetStub().GetChannelID())
+	statement, err := registrationStatement(ctx, req, proof, *supplierKey, *issuerKey, *originator, *definition)
 	if err != nil {
 		return nil, err
+	}
+	initialState := model.AssetStateAwaitingPayerAcknowledgement
+	if definition.Workflow != nil && !definition.Workflow.RequirePayerAcknowledgement {
+		initialState = model.AwaitingCustodian
 	}
 
 	timestamp, err := ctx.GetStub().GetTxTimestamp()
@@ -92,16 +88,27 @@ func (c *AssetContract) RegisterAsset(ctx Context, req model.RegisterAssetReques
 		DefinitionVersion: req.DefinitionVersion, SubmissionVersionID: req.SubmissionVersionID,
 		OriginatorOrgID: req.OriginatorOrgID, CounterpartyOrgID: req.CounterpartyOrgID,
 		ClaimFingerprint: req.ClaimFingerprint, DocumentHash: req.DocumentHash, AttributesHash: req.AttributesHash,
-		FaceValueMinor: strconv.FormatInt(amount, 10), Currency: req.Currency, IssueDate: req.IssueDate, MaturityDate: req.MaturityDate,
-		SourceEvidence: req.SourceEvidence, State: model.AssetStateAwaitingPayerAcknowledgement,
+		FaceValueMinor: req.FaceValueMinor, Currency: req.Currency, IssueDate: req.IssueDate, MaturityDate: req.MaturityDate,
+		SourceEvidence: req.SourceEvidence, State: initialState,
+		ClaimNamespace: statement.ClaimNamespace, VerifiedReference: statement.VerifiedReference,
+		FixedUnits: statement.FixedUnits, IssueUnitPriceMinor: statement.IssueUnitPriceMinor,
 		LedgerVersion: "1", CreatedBy: caller, CreatedAtTx: timestamp.AsTime().Format(time.RFC3339Nano),
+	}
+	asset.Schedule = statement.Schedule
+	if asset.Schedule != nil {
+		if err := engine.ValidateSchedule(*asset.Schedule, asset); err != nil {
+			return nil, err
+		}
+		if _, err := admittedParticipant(ctx, asset.Schedule.AgentID); err != nil {
+			return nil, err
+		}
 	}
 	result := model.WriteResult{
 		OperationID: req.OperationID, AssetID: asset.AssetID, LedgerVersion: asset.LedgerVersion,
 		State: asset.State, RecordID: asset.AssetID,
 	}
 	receipt = &model.RegistrationReceipt{RequestDigest: digest, Result: result}
-	if err := writeRegistration(ctx, asset, irn, receiptKey, *receipt); err != nil {
+	if err := writeRegistration(ctx, asset, receiptKey, *receipt); err != nil {
 		return nil, err
 	}
 	if err := events.EmitAssetRegistered(ctx.GetStub(), result); err != nil {
@@ -124,29 +131,40 @@ func readRegistrationProof(ctx Context) (model.RegistrationProof, error) {
 	return proof, err
 }
 
-func writeRegistration(ctx Context, asset model.Asset, irn, receiptKey string, receipt model.RegistrationReceipt) error {
+func writeRegistration(ctx Context, asset model.Asset, receiptKey string, receipt model.RegistrationReceipt) error {
 	stub := ctx.GetStub()
 	assetKey, err := keys.Asset(stub, asset.AssetID)
 	if err != nil {
 		return err
 	}
-	claimKey, err := keys.Claim(stub, asset.AssetTypeCode, asset.ClaimFingerprint)
+	reference, err := resolveClaim(ctx, model.ClaimReference{Namespace: asset.ClaimNamespace, Reference: asset.VerifiedReference})
 	if err != nil {
 		return err
 	}
-	referenceKey, err := keys.ExternalReference(stub, gstIRNNamespace, irn)
+	referenceKey, err := keys.ExternalReference(stub, reference.Namespace, reference.Reference)
 	if err != nil {
 		return err
 	}
-	records := []struct {
+	type ledgerRecord struct {
 		key      string
 		conflict string
 		value    any
-	}{
-		{assetKey, "ERR_ASSET_EXISTS", asset},
-		{claimKey, "ERR_DUPLICATE_CLAIM", asset.AssetID},
-		{referenceKey, "ERR_DUPLICATE_IRN", asset.AssetID},
 	}
+	records := []ledgerRecord{
+		{assetKey, "ERR_ASSET_EXISTS", asset},
+		{referenceKey, "ERR_DUPLICATE_REFERENCE", asset.AssetID},
+	}
+	// Both wire formats index legacy GST claims under the original keys, even
+	// when a new definition gives the asset a different type label.
+	if asset.ClaimNamespace == gstIRNNamespace {
+		claimKey, err := keys.Claim(stub, "INVOICE", asset.ClaimFingerprint)
+		if err != nil {
+			return err
+		}
+		records[1].conflict = "ERR_DUPLICATE_IRN"
+		records = append(records[:1], ledgerRecord{claimKey, "ERR_DUPLICATE_CLAIM", asset.AssetID}, records[1])
+	}
+
 	for _, record := range records {
 		existing, err := stub.GetState(record.key)
 		if err != nil {

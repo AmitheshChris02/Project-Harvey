@@ -60,7 +60,7 @@ func (c *GovernanceContract) UpsertParticipant(ctx Context, value model.Particip
 	if err := requireGovernance(ctx); err != nil {
 		return err
 	}
-	if value.GSTIN == "" || value.GSTIN != strings.ToUpper(value.GSTIN) || value.RegistrarIdentity == "" {
+	if value.ID == "" || value.GSTIN != strings.ToUpper(value.GSTIN) || value.RegistrarIdentity == "" {
 		return errors.New("ERR_INVALID_PARTICIPANT")
 	}
 	key, err := controlKey(ctx, "PART", value.ID)
@@ -74,7 +74,7 @@ func (c *GovernanceContract) ActivateDefinition(ctx Context, value model.Definit
 	if err := requireGovernance(ctx); err != nil {
 		return err
 	}
-	if value.TypeCode != "INVOICE" || value.Version <= 0 || value.EvidenceFormat != engine.InvoiceEvidenceFormat {
+	if value.Version <= 0 || !engine.IsRuleCode(value.TypeCode) {
 		return errors.New("ERR_UNSUPPORTED_DEFINITION")
 	}
 	key, err := controlKey(ctx, "DEFACTIVE", value.TypeCode)
@@ -88,7 +88,29 @@ func (c *GovernanceContract) ActivateDefinition(ctx Context, value model.Definit
 	if current != nil && current.Version >= value.Version {
 		return errors.New("ERR_DEFINITION_VERSION")
 	}
+	if err := validateDefinition(ctx, value); err != nil {
+		return err
+	}
+	if err := pinDefinition(ctx, value); err != nil {
+		return err
+	}
 	return write(ctx, key, value)
+}
+
+// PinLegacyInvoiceWorkflow assigns review rules to a pre-upgrade invoice definition.
+func (c *GovernanceContract) PinLegacyInvoiceWorkflow(ctx Context, version int, workflow model.Workflow) error {
+	if err := requireGovernance(ctx); err != nil {
+		return err
+	}
+	if version <= 0 || !workflow.RequirePayerAcknowledgement ||
+		workflow.UnitSupplyRule != model.SupplyAtOffering || workflow.ValuationKeyID == "" {
+		return errors.New("ERR_UNSUPPORTED_DEFINITION")
+	}
+	definition := model.Definition{TypeCode: "INVOICE", Version: version, EvidenceFormat: engine.InvoiceEvidenceFormat, Workflow: &workflow}
+	if err := validateDefinition(ctx, definition); err != nil {
+		return err
+	}
+	return pinDefinition(ctx, definition)
 }
 
 func (c *GovernanceContract) RegisterIssuerKey(ctx Context, req KeyRequest) error {
@@ -97,4 +119,29 @@ func (c *GovernanceContract) RegisterIssuerKey(ctx Context, req KeyRequest) erro
 
 func (c *GovernanceContract) RevokeIssuerKey(ctx Context, keyID string) error {
 	return revokeKey(ctx, "ISSUERKEY", keyID)
+}
+
+// RegisterPaymentAttestor enrolls a key in the trust store for payment receipts.
+func (c *GovernanceContract) RegisterPaymentAttestor(ctx Context, req KeyRequest) error {
+	return registerKey(ctx, "PAYMENTKEY", req)
+}
+
+func (c *GovernanceContract) RevokePaymentAttestor(ctx Context, keyID string) error {
+	return revokeKey(ctx, "PAYMENTKEY", keyID)
+}
+
+// ActivatePaymentProvider selects the provider for new reservations. Existing
+// settlements continue to accept receipts only from their pinned provider.
+func (c *GovernanceContract) ActivatePaymentProvider(ctx Context, keyID string) error {
+	if err := requireGovernance(ctx); err != nil {
+		return err
+	}
+	key, err := readControl[model.SigningKey](ctx, "PAYMENTKEY", keyID)
+	if err != nil {
+		return err
+	}
+	if key == nil || key.Revoked {
+		return errors.New("ERR_UNTRUSTED_PAYMENT_KEY")
+	}
+	return writeControl(ctx, "PAYMENTCONFIG", "active", key.ID)
 }
