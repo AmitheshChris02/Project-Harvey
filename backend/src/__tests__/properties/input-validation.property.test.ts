@@ -100,8 +100,8 @@ test('Property 2: any invalid required field causes ZodError with that field ref
 test('Property 2: date-range inversion is rejected with dueDateOrMaturity in error path', () => {
   fc.assert(
     fc.property(
-      fc.date({ min: new Date('2025-01-01'), max: new Date('2030-01-01') }),
-      fc.date({ min: new Date('2020-01-01'), max: new Date('2024-12-31') }),
+      fc.date({ min: new Date('2025-01-01'), max: new Date('2030-01-01'), noInvalidDate: true }),
+      fc.date({ min: new Date('2020-01-01'), max: new Date('2024-12-31'), noInvalidDate: true }),
       (issueDate, dueDate) => {
         // issueDate > dueDate — always invalid
         let threw = false;
