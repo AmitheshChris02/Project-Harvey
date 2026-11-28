@@ -7,6 +7,7 @@ export type AppRole =
   | 'PUBLIC_INVESTOR'
   | 'CITI_BUYER'
   | 'CITI_OPERATIONS'
+  | 'CITI_VALUATION'
   | 'REGULATOR_OBSERVER'
   | 'NETWORK_ADMIN';
 

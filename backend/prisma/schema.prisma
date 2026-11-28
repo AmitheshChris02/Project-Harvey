@@ -28,6 +28,10 @@ model Organization {
   mspId     String
   users     User[]
   createdAt DateTime @default(now())
+  // Ledger participant code (ORG-STEELCO, ORG-CITI, ...). Null for orgs not on the rail.
+  ledgerParticipantId  String? @unique
+  financialInstitution Boolean @default(false)
+  kycStatus            String  @default("APPROVED")
 }
 
 model Role {
@@ -82,6 +86,25 @@ model Asset {
   documents           AssetDocument[]
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
+  // Projection of the confirmed ledger record. Null on legacy, Postgres-only assets.
+  chainState          String?
+  ledgerVersion       BigInt?
+  definitionVersion   Int?
+  submissionVersionId String?  @unique
+  claimFingerprint    Bytes?
+  documentHash        Bytes?
+  faceValueMinor      BigInt?
+  totalUnits          BigInt?
+  fixedUnits          BigInt?
+  issueUnitPriceMinor BigInt?
+  activeOfferingId    String?
+  currentValuationId  String?
+  verifiedReference   String?
+  claimNamespace      String?
+  schedule            Json?
+  originatorParticipantId   String?
+  counterpartyParticipantId String?
+  custodianAttestationId    String?
 }
 
 model InvoiceDetail {
@@ -211,6 +234,16 @@ model AuditEvent {
   outcome        String
   note           String?
   at             DateTime @default(now())
+  requestId           String?
+  reasonCode          String?
+  submissionId        String?
+  submissionVersionId String?
+  ledgerTxId          String?
+  jobId               String?
+  previousState       String?
+  resultingState      String?
+
+  @@index([resourceType, resourceId])
 }
 
 model MarketplaceListing {
@@ -245,4 +278,529 @@ model MarketplaceOrder {
   businessTransactionId String?
   createdAt             DateTime            @default(now())
   updatedAt             DateTime            @updatedAt
+}
+
+// ===========================================================================
+// Express end-to-end backend (backend/docs/express_backend_end_to_end_plan.md section 6)
+// All money and unit columns are BigInt minor units; digests and signatures are Bytes.
+// ===========================================================================
+
+model IdempotencyRecord {
+  id             String   @id @default(uuid())
+  scope          String
+  key            String
+  requestDigest  Bytes
+  status         String   @default("IN_PROGRESS")
+  responseStatus Int?
+  responseBody   Json?
+  createdAt      DateTime @default(now()) @db.Timestamptz
+  updatedAt      DateTime @updatedAt @db.Timestamptz
+
+  @@unique([scope, key])
+}
+
+model SigningIdentity {
+  keyId            String    @id
+  organizationId   String
+  participantId    String
+  userId           String?
+  purpose          String
+  algorithm        String    @default("ED25519")
+  publicKeyBase64  String
+  ledgerCategory   String
+  status           String    @default("ACTIVE")
+  enrolledOnLedger Boolean   @default(false)
+  validFrom        DateTime  @default(now()) @db.Timestamptz
+  validUntil       DateTime? @db.Timestamptz
+  createdAt        DateTime  @default(now()) @db.Timestamptz
+  updatedAt        DateTime  @updatedAt @db.Timestamptz
+  createdBy        String
+  updatedBy        String
+
+  @@index([participantId, purpose])
+}
+
+model AssetSubmission {
+  id                String               @id @default(uuid())
+  assetTypeCode     String
+  supplierOrgId     String
+  submittedByUserId String
+  status            String
+  statusReasonCode  String?
+  draftFields       Json?
+  reviewIssues      Json?
+  draftRevision     Int                  @default(1)
+  currentVersionId  String?              @unique
+  assetId           String?              @unique
+  createdAt         DateTime             @default(now()) @db.Timestamptz
+  updatedAt         DateTime             @updatedAt @db.Timestamptz
+  createdBy         String
+  updatedBy         String
+  documents         SubmissionDocument[]
+  versions          SubmissionVersion[]
+
+  @@index([supplierOrgId, status])
+}
+
+model SubmissionDocument {
+  id               String          @id @default(uuid())
+  submissionId     String
+  submission       AssetSubmission @relation(fields: [submissionId], references: [id])
+  supplierOrgId    String
+  storageKey       String
+  originalFilename String
+  mediaType        String
+  sizeBytes        Int
+  sha256           Bytes
+  createdAt        DateTime        @default(now()) @db.Timestamptz
+  updatedAt        DateTime        @updatedAt @db.Timestamptz
+  createdBy        String
+  updatedBy        String
+
+  @@unique([supplierOrgId, sha256])
+}
+
+model SubmissionVersion {
+  id                String          @id @default(uuid())
+  submissionId      String
+  submission        AssetSubmission @relation(fields: [submissionId], references: [id])
+  version           Int
+  documentId        String
+  definitionVersion Int
+  supplierOrgId     String
+  buyerOrgId        String?
+  documentNumber    String
+  financialYear     String?
+  documentType      String
+  issueDate         String
+  dueDate           String
+  faceValueMinor    BigInt
+  currency          String
+  attributes        Json
+  claimFingerprint  Bytes
+  attributesHash    Bytes
+  assetId           String
+  operationId       String          @unique
+  statementBytes    Bytes?
+  verifiedReference String?
+  supplierKeyId     String?
+  supplierSignature Bytes?
+  issuerEnvelope    Bytes?
+  signedAt          DateTime?       @db.Timestamptz
+  createdAt         DateTime        @default(now()) @db.Timestamptz
+  updatedAt         DateTime        @updatedAt @db.Timestamptz
+  createdBy         String
+  updatedBy         String
+
+  @@unique([submissionId, version])
+}
+
+model ClaimIdentity {
+  assetTypeCode    String
+  claimFingerprint Bytes
+  submissionId     String
+  createdAt        DateTime @default(now()) @db.Timestamptz
+  createdBy        String
+
+  @@id([assetTypeCode, claimFingerprint])
+}
+
+model SignedEvidence {
+  id                  String   @id @default(uuid())
+  submissionVersionId String
+  kind                String
+  issuerId            String
+  keyId               String
+  format              String
+  payload             Bytes
+  payloadSha256       Bytes
+  isSimulated         Boolean
+  createdAt           DateTime @default(now()) @db.Timestamptz
+  createdBy           String
+}
+
+model VerificationAttempt {
+  id                  String    @id @default(uuid())
+  submissionVersionId String
+  jobId               String
+  attemptNo           Int
+  status              String
+  reasonCode          String?
+  evidenceId          String?
+  startedAt           DateTime  @db.Timestamptz
+  finishedAt          DateTime? @db.Timestamptz
+  createdAt           DateTime  @default(now()) @db.Timestamptz
+  createdBy           String
+
+  @@unique([jobId, attemptNo])
+}
+
+model SigningChallenge {
+  id             String    @id @default(uuid())
+  userId         String
+  organizationId String
+  participantId  String
+  keyId          String
+  domain         String
+  payload        Bytes
+  purpose        String
+  action         String?
+  subjectType    String
+  subjectId      String
+  context        Json?
+  expiresAt      DateTime  @db.Timestamptz
+  consumedAt     DateTime? @db.Timestamptz
+  signature      Bytes?
+  createdAt      DateTime  @default(now()) @db.Timestamptz
+
+  @@index([subjectType, subjectId])
+}
+
+model AssetAttestation {
+  id                String   @id @default(uuid())
+  assetId           String
+  gateCode          String
+  decision          String
+  signerKeyId       String
+  documentHash      Bytes
+  evidenceHash      Bytes?
+  reasonCode        String?
+  approvalPayload   Bytes
+  signature         Bytes
+  ledgerOperationId String   @unique
+  status            String   @default("PENDING")
+  createdAt         DateTime @default(now()) @db.Timestamptz
+  updatedAt         DateTime @updatedAt @db.Timestamptz
+  createdBy         String
+  updatedBy         String
+
+  @@index([assetId, gateCode])
+}
+
+model ValuationRecord {
+  id                     String   @id
+  assetId                String
+  custodianAttestationId String
+  amountMinor            BigInt
+  currency               String
+  calculationHash        Bytes?
+  signerKeyId            String
+  approvalPayload        Bytes
+  signature              Bytes
+  ledgerOperationId      String   @unique
+  status                 String   @default("PENDING")
+  createdAt              DateTime @default(now()) @db.Timestamptz
+  updatedAt              DateTime @updatedAt @db.Timestamptz
+  createdBy              String
+  updatedBy              String
+}
+
+model ValuationDecision {
+  id                String   @id @default(uuid())
+  valuationId       String
+  assetId           String
+  decision          String
+  reasonCode        String?
+  signerKeyId       String
+  approvalPayload   Bytes
+  signature         Bytes
+  ledgerOperationId String   @unique
+  status            String   @default("PENDING")
+  createdAt         DateTime @default(now()) @db.Timestamptz
+  updatedAt         DateTime @updatedAt @db.Timestamptz
+  createdBy         String
+  updatedBy         String
+
+  @@index([valuationId])
+}
+
+model Offering {
+  id                   String   @id
+  assetId              String
+  ownerParticipantId   String
+  valuationId          String?
+  mode                 String
+  secondary            Boolean  @default(false)
+  status               String
+  totalUnits           BigInt
+  offeredUnits         BigInt
+  availableUnits       BigInt
+  reservedUnits        BigInt   @default(0)
+  unitFaceMinor        BigInt
+  unitPriceMinor       BigInt?
+  dealTotalMinor       BigInt?
+  currency             String
+  inviteeParticipantId String?
+  closesAt             DateTime @db.Timestamptz
+  ledgerOperationId    String   @unique
+  closeOperationId     String?
+  ledgerVersion        BigInt?
+  createdAt            DateTime @default(now()) @db.Timestamptz
+  updatedAt            DateTime @updatedAt @db.Timestamptz
+  createdBy            String
+  updatedBy            String
+
+  @@index([assetId, status])
+}
+
+model Holding {
+  assetId       String
+  participantId String
+  ownedUnits    BigInt
+  lockedUnits   BigInt
+  refreshedAt   DateTime @default(now()) @db.Timestamptz
+
+  @@id([assetId, participantId])
+}
+
+model PurchaseConsent {
+  purchaseId          String   @id
+  offeringId          String
+  assetId             String
+  buyerParticipantId  String
+  sellerParticipantId String
+  buyerUserId         String
+  units               BigInt
+  unitPriceMinor      BigInt?
+  totalMinor          BigInt
+  currency            String
+  expiresAt           DateTime @db.Timestamptz
+  channelId           String
+  keyId               String
+  domain              String
+  canonicalPayload    Bytes
+  payloadDigest       Bytes
+  signature           Bytes?
+  sellerKeyId         String?
+  sellerSignature     Bytes?
+  status              String
+  failureCode         String?
+  ledgerOperationId   String?  @unique
+  createdAt           DateTime @default(now()) @db.Timestamptz
+  updatedAt           DateTime @updatedAt @db.Timestamptz
+  createdBy           String
+  updatedBy           String
+
+  @@index([offeringId, status])
+}
+
+model SettlementCase {
+  settlementId        String   @id
+  assetId             String
+  offeringId          String
+  buyerParticipantId  String
+  sellerParticipantId String
+  units               BigInt
+  totalMinor          BigInt
+  currency            String
+  ledgerState         String
+  sagaState           String
+  holdRef             String?
+  holdReceipt         Bytes?
+  releaseReceipt      Bytes?
+  cancelReceipt       Bytes?
+  transferTxId        String?
+  reservationTxId     String?
+  cancelReasonCode    String?
+  lastErrorCode       String?
+  createdAt           DateTime @default(now()) @db.Timestamptz
+  updatedAt           DateTime @updatedAt @db.Timestamptz
+  createdBy           String
+  updatedBy           String
+
+  @@index([sagaState])
+}
+
+model ScheduledPaymentProjection {
+  assetId          String
+  paymentId        String
+  kind             String
+  recordDate       String
+  dueDate          String
+  amountMinor      BigInt
+  collectedMinor   BigInt   @default(0)
+  outstandingMinor BigInt
+  status           String
+  due              Boolean  @default(false)
+  overdue          Boolean  @default(false)
+  snapshotTaken    Boolean  @default(false)
+  updatedAt        DateTime @updatedAt @db.Timestamptz
+
+  @@id([assetId, paymentId])
+}
+
+model PayoutBatchProjection {
+  assetId          String
+  paymentId        String
+  digest           String
+  maker            String
+  checker          String?
+  preparedByUserId String?
+  approvedByUserId String?
+  items            Json
+  updatedAt        DateTime @updatedAt @db.Timestamptz
+
+  @@id([assetId, paymentId])
+}
+
+model CollectionReceipt {
+  id                 String   @id @default(uuid())
+  assetId            String
+  paymentId          String
+  reference          String   @unique
+  amountMinor        BigInt
+  currency           String
+  payerParticipantId String
+  receiptBytes       Bytes
+  proofHash          Bytes
+  status             String
+  createdAt          DateTime @default(now()) @db.Timestamptz
+  updatedAt          DateTime @updatedAt @db.Timestamptz
+  createdBy          String
+}
+
+model PayoutExecution {
+  id                  String   @id @default(uuid())
+  assetId             String
+  paymentId           String
+  holderParticipantId String
+  amountMinor         BigInt
+  reference           String   @unique
+  status              String
+  receiptBytes        Bytes?
+  proofHash           Bytes?
+  createdAt           DateTime @default(now()) @db.Timestamptz
+  updatedAt           DateTime @updatedAt @db.Timestamptz
+
+  @@unique([assetId, paymentId, holderParticipantId])
+}
+
+model LedgerOperation {
+  id                    String          @id
+  contractName          String
+  functionName          String
+  subjectType           String
+  subjectId             String
+  identityName          String
+  argsJson              Json
+  transientRefs         Json?
+  argsDigest            Bytes
+  status                String
+  resultJson            Json?
+  errorCode             String?
+  errorMessage          String?
+  attempts              Int             @default(0)
+  onCommit              String?
+  onReject              String?
+  context               Json?
+  businessTransactionId String?
+  createdAt             DateTime        @default(now()) @db.Timestamptz
+  updatedAt             DateTime        @updatedAt @db.Timestamptz
+  createdBy             String
+  attemptsLog           LedgerAttempt[]
+
+  @@index([status])
+  @@index([subjectType, subjectId])
+}
+
+model LedgerAttempt {
+  id          String          @id @default(uuid())
+  operationId String
+  operation   LedgerOperation @relation(fields: [operationId], references: [id])
+  attemptNo   Int
+  txId        String?         @unique
+  submittedAt DateTime?       @db.Timestamptz
+  finishedAt  DateTime?       @db.Timestamptz
+  outcome     String?
+  code        String?
+  message     String?
+
+  @@unique([operationId, attemptNo])
+}
+
+model OutboxMessage {
+  id            String    @id @default(uuid())
+  jobType       String
+  subjectId     String
+  dedupeKey     String    @unique
+  payload       Json
+  status        String    @default("PENDING")
+  attempts      Int       @default(0)
+  maxAttempts   Int       @default(8)
+  nextAttemptAt DateTime  @default(now()) @db.Timestamptz
+  leaseUntil    DateTime? @db.Timestamptz
+  lastErrorCode String?
+  lastError     String?
+  createdAt     DateTime  @default(now()) @db.Timestamptz
+  updatedAt     DateTime  @updatedAt @db.Timestamptz
+
+  @@index([status, nextAttemptAt])
+}
+
+model WorkflowEvent {
+  id              BigInt   @id @default(autoincrement())
+  subjectType     String
+  subjectId       String
+  organizationIds String[]
+  status          String
+  revision        String
+  payload         Json
+  createdAt       DateTime @default(now()) @db.Timestamptz
+}
+
+model Discrepancy {
+  id          String   @id @default(uuid())
+  kind        String
+  subjectType String
+  subjectId   String
+  details     Json
+  status      String   @default("OPEN")
+  resolvedBy  String?
+  resolution  String?
+  createdAt   DateTime @default(now()) @db.Timestamptz
+  updatedAt   DateTime @updatedAt @db.Timestamptz
+}
+
+// ----- Payment simulator: stands in for a bank and owns its own balances -----
+
+model SimAccount {
+  participantId String   @id
+  currency      String   @default("INR")
+  balanceMinor  BigInt
+  heldMinor     BigInt   @default(0)
+  updatedAt     DateTime @updatedAt @db.Timestamptz
+}
+
+model SimHold {
+  holdRef             String   @id
+  settlementId        String   @unique
+  buyerParticipantId  String
+  sellerParticipantId String
+  amountMinor         BigInt
+  currency            String
+  termsDigest         Bytes
+  status              String
+  createdAt           DateTime @default(now()) @db.Timestamptz
+  updatedAt           DateTime @updatedAt @db.Timestamptz
+}
+
+model SimOperation {
+  operationRef   String       @id
+  kind           String
+  idempotencyKey String       @unique
+  settlementId   String?
+  resultJson     Json
+  receiptBytes   Bytes?
+  createdAt      DateTime     @default(now()) @db.Timestamptz
+  postings       SimPosting[]
+}
+
+model SimPosting {
+  id            String       @id @default(uuid())
+  operationRef  String
+  operation     SimOperation @relation(fields: [operationRef], references: [operationRef])
+  participantId String
+  deltaMinor    BigInt
+  currency      String
+  createdAt     DateTime     @default(now()) @db.Timestamptz
 }

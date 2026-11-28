@@ -3,6 +3,10 @@ import { ZodError } from 'zod';
 import { Prisma } from '@prisma/client';
 import { NotFoundError, ConflictError, ForbiddenError } from '../utils/errors';
 import prisma from '../config/prisma';
+import { MulterError } from 'multer';
+import { AppError } from '../lib/http/errors';
+import { InvalidTransition } from '../domain/submission.state';
+import { QuantityError } from '../lib/money';
 
 export async function errorHandler(
   err: unknown,
@@ -10,6 +14,32 @@ export async function errorHandler(
   res: Response,
   _next: NextFunction,
 ): Promise<void> {
+  const requestId = (req as Request & { requestId?: string }).requestId ?? 'unknown';
+  // Domain errors from the new rail routes use the structured ErrorBody shape (plan section 8).
+  if (err instanceof AppError) {
+    res.status(err.status).json({
+      error: { code: err.code, message: err.message, requestId, ...(err.details.fieldIssues ? { fieldIssues: err.details.fieldIssues } : {}), ...(err.details.existingUrl ? { existingUrl: err.details.existingUrl } : {}) },
+    });
+    return;
+  }
+  if (err instanceof MulterError) {
+    const tooLarge = err.code === 'LIMIT_FILE_SIZE';
+    res.status(tooLarge ? 413 : 400).json({ error: { code: tooLarge ? 'FILE_TOO_LARGE' : 'INVALID_UPLOAD', message: err.message, requestId } });
+    return;
+  }
+  if (err instanceof InvalidTransition) {
+    res.status(409).json({ error: { code: 'INVALID_TRANSITION', message: err.message, requestId } });
+    return;
+  }
+  if (err instanceof QuantityError) {
+    res.status(422).json({ error: { code: err.code, message: err.message, requestId } });
+    return;
+  }
+  if (err instanceof SyntaxError && 'body' in (err as object)) {
+    res.status(400).json({ error: { code: 'MALFORMED_JSON', message: 'Request body is not valid JSON', requestId } });
+    return;
+  }
+
   // ZodError → 400 with per-field details
   if (err instanceof ZodError) {
     res.status(400).json({

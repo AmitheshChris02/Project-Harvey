@@ -1,0 +1,576 @@
+[
+  {
+    "name": "signingKey",
+    "input": {
+      "id": "KEY-A-1",
+      "ownerId": "ORG-A",
+      "publicKeyBase64": "AAAA",
+      "revoked": false
+    },
+    "json": "{\"id\":\"KEY-A-1\",\"ownerId\":\"ORG-A\",\"publicKeyBase64\":\"AAAA\",\"revoked\":false}",
+    "sha256": "2cdbf85a33eddf45c3273c0daa071fd9ef285ccb732839ce65aa3850e34fcdce"
+  },
+  {
+    "name": "keyRequest",
+    "input": {
+      "key": {
+        "id": "KEY-A-1",
+        "ownerId": "ORG-A",
+        "publicKeyBase64": "AAAA",
+        "revoked": false
+      },
+      "proofOfPossession": "c2ln"
+    },
+    "json": "{\"key\":{\"id\":\"KEY-A-1\",\"ownerId\":\"ORG-A\",\"publicKeyBase64\":\"AAAA\",\"revoked\":false},\"proofOfPossession\":\"c2ln\"}",
+    "sha256": "0cfc95aebf34ee8d2b2e8052f75920f75a92d8cb62e32b2e158159821064be71"
+  },
+  {
+    "name": "participant",
+    "input": {
+      "id": "ORG-A",
+      "admitted": true,
+      "registrarIdentity": "cmVsYXk.aWQ"
+    },
+    "json": "{\"id\":\"ORG-A\",\"admitted\":true,\"registrarIdentity\":\"cmVsYXk.aWQ\"}",
+    "sha256": "1dfd2efa2df37f1b384dc43afc85bace2e0a66179f05a8db0aa8376e9134a70e"
+  },
+  {
+    "name": "participantInstitution",
+    "input": {
+      "financialInstitution": true,
+      "additionalRelays": [
+        "Y2hlY2tlcg"
+      ],
+      "id": "ORG-CITI",
+      "admitted": true,
+      "registrarIdentity": "cmVsYXk.aWQ"
+    },
+    "json": "{\"financialInstitution\":true,\"additionalRelays\":[\"Y2hlY2tlcg\"],\"id\":\"ORG-CITI\",\"admitted\":true,\"registrarIdentity\":\"cmVsYXk.aWQ\"}",
+    "sha256": "058774d07f37af3e50b3d98e08469dac50b1198b5f3d7fb7e37f44126fe11c2a"
+  },
+  {
+    "name": "definitionInvoice",
+    "input": {
+      "typeCode": "INVOICE",
+      "version": 1,
+      "evidenceFormat": "HARVEY_RAIL_STATEMENT_V1",
+      "claimNamespace": "GST_IRN",
+      "issuerKeyId": "KEY-IRP-1",
+      "workflow": {
+        "requirePayerAcknowledgement": true,
+        "custodianOrgId": "ORG-CITI",
+        "custodianKeyId": "KEY-CITI-CUSTODY-1",
+        "valuationKeyId": "KEY-CITI-VALUATION-1",
+        "unitSupplyRule": "AT_FIRST_OFFERING",
+        "minUnits": "1",
+        "maxUnits": "100000"
+      }
+    },
+    "json": "{\"typeCode\":\"INVOICE\",\"version\":1,\"evidenceFormat\":\"HARVEY_RAIL_STATEMENT_V1\",\"claimNamespace\":\"GST_IRN\",\"issuerKeyId\":\"KEY-IRP-1\",\"workflow\":{\"requirePayerAcknowledgement\":true,\"custodianOrgId\":\"ORG-CITI\",\"custodianKeyId\":\"KEY-CITI-CUSTODY-1\",\"valuationKeyId\":\"KEY-CITI-VALUATION-1\",\"unitSupplyRule\":\"AT_FIRST_OFFERING\",\"minUnits\":\"1\",\"maxUnits\":\"100000\"}}",
+    "sha256": "c15f485cafc05bf1995b9a8c6590f8226241adb117371a84083cf4c69f25adf2"
+  },
+  {
+    "name": "definitionBond",
+    "input": {
+      "typeCode": "MUNICIPAL_BOND",
+      "version": 1,
+      "evidenceFormat": "HARVEY_RAIL_STATEMENT_V1",
+      "claimNamespace": "SEBI_ISIN",
+      "issuerKeyId": "KEY-IRP-1",
+      "workflow": {
+        "requirePayerAcknowledgement": false,
+        "custodianOrgId": "ORG-CITI",
+        "custodianKeyId": "KEY-CITI-CUSTODY-1",
+        "unitSupplyRule": "AT_REGISTRATION",
+        "minUnits": "1",
+        "maxUnits": "10000000"
+      }
+    },
+    "json": "{\"typeCode\":\"MUNICIPAL_BOND\",\"version\":1,\"evidenceFormat\":\"HARVEY_RAIL_STATEMENT_V1\",\"claimNamespace\":\"SEBI_ISIN\",\"issuerKeyId\":\"KEY-IRP-1\",\"workflow\":{\"requirePayerAcknowledgement\":false,\"custodianOrgId\":\"ORG-CITI\",\"custodianKeyId\":\"KEY-CITI-CUSTODY-1\",\"unitSupplyRule\":\"AT_REGISTRATION\",\"minUnits\":\"1\",\"maxUnits\":\"10000000\"}}",
+    "sha256": "94ea32bffe7247a0d828e8fbd6fa246548eb99ad5e62db95894dfc61bced125e"
+  },
+  {
+    "name": "registerAssetRequest",
+    "input": {
+      "operationId": "op-reg",
+      "assetId": "INV-2026-000143",
+      "assetTypeCode": "INVOICE",
+      "definitionVersion": 1,
+      "submissionVersionId": "sv-1",
+      "originatorOrgId": "ORG-STEELCO",
+      "counterpartyOrgId": "ORG-TATA",
+      "claimFingerprint": "aa00000000000000000000000000000000000000000000000000000000000000",
+      "documentHash": "aa00000000000000000000000000000000000000000000000000000000000000",
+      "attributesHash": "aa00000000000000000000000000000000000000000000000000000000000000",
+      "faceValueMinor": "725000000",
+      "currency": "INR",
+      "issueDate": "2026-11-01",
+      "maturityDate": "2027-01-30",
+      "sourceEvidence": {
+        "issuerId": "ORG-IRP",
+        "keyId": "KEY-IRP-1",
+        "format": "HARVEY_RAIL_STATEMENT_V1",
+        "hash": ""
+      }
+    },
+    "json": "{\"operationId\":\"op-reg\",\"assetId\":\"INV-2026-000143\",\"assetTypeCode\":\"INVOICE\",\"definitionVersion\":1,\"submissionVersionId\":\"sv-1\",\"originatorOrgId\":\"ORG-STEELCO\",\"counterpartyOrgId\":\"ORG-TATA\",\"claimFingerprint\":\"aa00000000000000000000000000000000000000000000000000000000000000\",\"documentHash\":\"aa00000000000000000000000000000000000000000000000000000000000000\",\"attributesHash\":\"aa00000000000000000000000000000000000000000000000000000000000000\",\"faceValueMinor\":\"725000000\",\"currency\":\"INR\",\"issueDate\":\"2026-11-01\",\"maturityDate\":\"2027-01-30\",\"sourceEvidence\":{\"issuerId\":\"ORG-IRP\",\"keyId\":\"KEY-IRP-1\",\"format\":\"HARVEY_RAIL_STATEMENT_V1\",\"hash\":\"\"}}",
+    "sha256": "afdb397c14035c1062a783ac632c1f491b574714f5c3ea905a94ab21c7b122d7"
+  },
+  {
+    "name": "statementInvoice",
+    "input": {
+      "schedule": {
+        "payerId": "ORG-TATA",
+        "agentId": "ORG-CITI",
+        "collectionAccount": "CITI-COLL-INV-2026-000143",
+        "payments": [
+          {
+            "id": "PRINCIPAL-1",
+            "kind": "PRINCIPAL",
+            "recordDate": "2027-01-27",
+            "dueDate": "2027-01-30",
+            "amountMinor": "725000000"
+          }
+        ]
+      },
+      "channelId": "mychannel",
+      "request": {
+        "operationId": "op-reg",
+        "assetId": "INV-2026-000143",
+        "assetTypeCode": "INVOICE",
+        "definitionVersion": 1,
+        "submissionVersionId": "sv-1",
+        "originatorOrgId": "ORG-STEELCO",
+        "counterpartyOrgId": "ORG-TATA",
+        "claimFingerprint": "aa00000000000000000000000000000000000000000000000000000000000000",
+        "documentHash": "aa00000000000000000000000000000000000000000000000000000000000000",
+        "attributesHash": "aa00000000000000000000000000000000000000000000000000000000000000",
+        "faceValueMinor": "725000000",
+        "currency": "INR",
+        "issueDate": "2026-11-01",
+        "maturityDate": "2027-01-30",
+        "sourceEvidence": {
+          "issuerId": "ORG-IRP",
+          "keyId": "KEY-IRP-1",
+          "format": "HARVEY_RAIL_STATEMENT_V1",
+          "hash": ""
+        }
+      },
+      "claimNamespace": "GST_IRN",
+      "verifiedReference": "IRN-abc123",
+      "fixedUnits": "",
+      "issueUnitPriceMinor": ""
+    },
+    "json": "{\"schedule\":{\"payerId\":\"ORG-TATA\",\"agentId\":\"ORG-CITI\",\"collectionAccount\":\"CITI-COLL-INV-2026-000143\",\"payments\":[{\"id\":\"PRINCIPAL-1\",\"kind\":\"PRINCIPAL\",\"recordDate\":\"2027-01-27\",\"dueDate\":\"2027-01-30\",\"amountMinor\":\"725000000\"}]},\"channelId\":\"mychannel\",\"request\":{\"operationId\":\"op-reg\",\"assetId\":\"INV-2026-000143\",\"assetTypeCode\":\"INVOICE\",\"definitionVersion\":1,\"submissionVersionId\":\"sv-1\",\"originatorOrgId\":\"ORG-STEELCO\",\"counterpartyOrgId\":\"ORG-TATA\",\"claimFingerprint\":\"aa00000000000000000000000000000000000000000000000000000000000000\",\"documentHash\":\"aa00000000000000000000000000000000000000000000000000000000000000\",\"attributesHash\":\"aa00000000000000000000000000000000000000000000000000000000000000\",\"faceValueMinor\":\"725000000\",\"currency\":\"INR\",\"issueDate\":\"2026-11-01\",\"maturityDate\":\"2027-01-30\",\"sourceEvidence\":{\"issuerId\":\"ORG-IRP\",\"keyId\":\"KEY-IRP-1\",\"format\":\"HARVEY_RAIL_STATEMENT_V1\",\"hash\":\"\"}},\"claimNamespace\":\"GST_IRN\",\"verifiedReference\":\"IRN-abc123\",\"fixedUnits\":\"\",\"issueUnitPriceMinor\":\"\"}",
+    "sha256": "dcdadf044d159f3101b243fe3a1489ac7a91aa5e3624644f27cf7844104351f4"
+  },
+  {
+    "name": "statementBondNoSchedule",
+    "input": {
+      "channelId": "mychannel",
+      "request": {
+        "operationId": "op-reg",
+        "assetId": "INV-2026-000143",
+        "assetTypeCode": "INVOICE",
+        "definitionVersion": 1,
+        "submissionVersionId": "sv-1",
+        "originatorOrgId": "ORG-STEELCO",
+        "counterpartyOrgId": "ORG-TATA",
+        "claimFingerprint": "aa00000000000000000000000000000000000000000000000000000000000000",
+        "documentHash": "aa00000000000000000000000000000000000000000000000000000000000000",
+        "attributesHash": "aa00000000000000000000000000000000000000000000000000000000000000",
+        "faceValueMinor": "725000000",
+        "currency": "INR",
+        "issueDate": "2026-11-01",
+        "maturityDate": "2027-01-30",
+        "sourceEvidence": {
+          "issuerId": "ORG-IRP",
+          "keyId": "KEY-IRP-1",
+          "format": "HARVEY_RAIL_STATEMENT_V1",
+          "hash": ""
+        }
+      },
+      "claimNamespace": "SEBI_ISIN",
+      "verifiedReference": "INE0CHN20414",
+      "fixedUnits": "1000000",
+      "issueUnitPriceMinor": "10000"
+    },
+    "json": "{\"channelId\":\"mychannel\",\"request\":{\"operationId\":\"op-reg\",\"assetId\":\"INV-2026-000143\",\"assetTypeCode\":\"INVOICE\",\"definitionVersion\":1,\"submissionVersionId\":\"sv-1\",\"originatorOrgId\":\"ORG-STEELCO\",\"counterpartyOrgId\":\"ORG-TATA\",\"claimFingerprint\":\"aa00000000000000000000000000000000000000000000000000000000000000\",\"documentHash\":\"aa00000000000000000000000000000000000000000000000000000000000000\",\"attributesHash\":\"aa00000000000000000000000000000000000000000000000000000000000000\",\"faceValueMinor\":\"725000000\",\"currency\":\"INR\",\"issueDate\":\"2026-11-01\",\"maturityDate\":\"2027-01-30\",\"sourceEvidence\":{\"issuerId\":\"ORG-IRP\",\"keyId\":\"KEY-IRP-1\",\"format\":\"HARVEY_RAIL_STATEMENT_V1\",\"hash\":\"\"}},\"claimNamespace\":\"SEBI_ISIN\",\"verifiedReference\":\"INE0CHN20414\",\"fixedUnits\":\"1000000\",\"issueUnitPriceMinor\":\"10000\"}",
+    "sha256": "27739979f1da6fa32a18ad36c75be682c6148d72bff796d172528400f48acb57"
+  },
+  {
+    "name": "envelope",
+    "input": {
+      "payloadBase64": "e30=",
+      "signatureBase64": "c2ln"
+    },
+    "json": "{\"payloadBase64\":\"e30=\",\"signatureBase64\":\"c2ln\"}",
+    "sha256": "32d7d1e742663d0524baf0f85d0c181beba1adfb8b073d8ce6588730a46d8bff"
+  },
+  {
+    "name": "registrationProof",
+    "input": {
+      "supplierApproval": {
+        "keyId": "KEY-STEELCO-1",
+        "signatureBase64": "c2ln"
+      },
+      "signedSubmissionBase64": "e30=",
+      "issuerSignedEvidenceBase64": "e30="
+    },
+    "json": "{\"supplierApproval\":{\"keyId\":\"KEY-STEELCO-1\",\"signatureBase64\":\"c2ln\"},\"signedSubmissionBase64\":\"e30=\",\"issuerSignedEvidenceBase64\":\"e30=\"}",
+    "sha256": "a79e1e16757c02f48973e32950599146964c148b30b480886f20297d8053eeda"
+  },
+  {
+    "name": "actionVerificationMinimal",
+    "input": {
+      "channelId": "mychannel",
+      "action": "RecordVerification",
+      "keyId": "KEY-TATA-1",
+      "request": {
+        "operationId": "op-1",
+        "assetId": "INV-2026-000143",
+        "expectedLedgerVersion": "3",
+        "gateCode": "PAYER_ACKNOWLEDGEMENT",
+        "decision": "ACKNOWLEDGED",
+        "documentHash": "aa00000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    "json": "{\"channelId\":\"mychannel\",\"action\":\"RecordVerification\",\"keyId\":\"KEY-TATA-1\",\"request\":{\"operationId\":\"op-1\",\"assetId\":\"INV-2026-000143\",\"expectedLedgerVersion\":\"3\",\"gateCode\":\"PAYER_ACKNOWLEDGEMENT\",\"decision\":\"ACKNOWLEDGED\",\"documentHash\":\"aa00000000000000000000000000000000000000000000000000000000000000\"}}",
+    "sha256": "d9b9d5d2f2a73632cd65b346028424aa654ecac079acd055c600da86545b9298"
+  },
+  {
+    "name": "actionVerificationFull",
+    "input": {
+      "channelId": "mychannel",
+      "action": "RecordVerification",
+      "keyId": "KEY-CITI-CUSTODY-1",
+      "request": {
+        "operationId": "op-1",
+        "assetId": "INV-2026-000143",
+        "expectedLedgerVersion": "3",
+        "gateCode": "CUSTODIAN_VERIFICATION",
+        "decision": "FAILED",
+        "documentHash": "aa00000000000000000000000000000000000000000000000000000000000000",
+        "evidenceHash": "aa00000000000000000000000000000000000000000000000000000000000000",
+        "reasonCode": "KYC_MISMATCH"
+      }
+    },
+    "json": "{\"channelId\":\"mychannel\",\"action\":\"RecordVerification\",\"keyId\":\"KEY-CITI-CUSTODY-1\",\"request\":{\"operationId\":\"op-1\",\"assetId\":\"INV-2026-000143\",\"expectedLedgerVersion\":\"3\",\"gateCode\":\"CUSTODIAN_VERIFICATION\",\"decision\":\"FAILED\",\"documentHash\":\"aa00000000000000000000000000000000000000000000000000000000000000\",\"evidenceHash\":\"aa00000000000000000000000000000000000000000000000000000000000000\",\"reasonCode\":\"KYC_MISMATCH\"}}",
+    "sha256": "09aab453b39dc721651a755f5e00e1e2dba5af19f830f5fe5ab6c47cdbe59d55"
+  },
+  {
+    "name": "actionValuation",
+    "input": {
+      "channelId": "mychannel",
+      "action": "AnchorValuation",
+      "keyId": "KEY-CITI-VALUATION-1",
+      "request": {
+        "operationId": "op-1",
+        "assetId": "INV-2026-000143",
+        "expectedLedgerVersion": "3",
+        "valuationId": "val-1",
+        "custodianAttestationId": "op-c",
+        "amountMinor": "700000000",
+        "currency": "INR",
+        "calculationHash": "aa00000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    "json": "{\"channelId\":\"mychannel\",\"action\":\"AnchorValuation\",\"keyId\":\"KEY-CITI-VALUATION-1\",\"request\":{\"operationId\":\"op-1\",\"assetId\":\"INV-2026-000143\",\"expectedLedgerVersion\":\"3\",\"valuationId\":\"val-1\",\"custodianAttestationId\":\"op-c\",\"amountMinor\":\"700000000\",\"currency\":\"INR\",\"calculationHash\":\"aa00000000000000000000000000000000000000000000000000000000000000\"}}",
+    "sha256": "d5e988f3633eb933510c0c1ddad3730c541d578df3b9fbdebac3113f9fd863da"
+  },
+  {
+    "name": "actionDecision",
+    "input": {
+      "channelId": "mychannel",
+      "action": "RecordValuationDecision",
+      "keyId": "KEY-STEELCO-1",
+      "request": {
+        "operationId": "op-1",
+        "assetId": "INV-2026-000143",
+        "expectedLedgerVersion": "3",
+        "valuationId": "val-1",
+        "decision": "ACCEPTED"
+      }
+    },
+    "json": "{\"channelId\":\"mychannel\",\"action\":\"RecordValuationDecision\",\"keyId\":\"KEY-STEELCO-1\",\"request\":{\"operationId\":\"op-1\",\"assetId\":\"INV-2026-000143\",\"expectedLedgerVersion\":\"3\",\"valuationId\":\"val-1\",\"decision\":\"ACCEPTED\"}}",
+    "sha256": "1befa1eb68632b4ffc44881d824bf6bfa1432602ff4e8fb29afc553980989481"
+  },
+  {
+    "name": "actionOpenPublic",
+    "input": {
+      "channelId": "mychannel",
+      "action": "OpenOffering",
+      "keyId": "KEY-STEELCO-1",
+      "request": {
+        "operationId": "op-1",
+        "assetId": "INV-2026-000143",
+        "expectedLedgerVersion": "3",
+        "offeringId": "o-1",
+        "valuationId": "val-1",
+        "mode": "PUBLIC",
+        "totalUnits": "10000",
+        "offeredUnits": "6000",
+        "closesAt": "2026-12-15T00:00:00Z"
+      }
+    },
+    "json": "{\"channelId\":\"mychannel\",\"action\":\"OpenOffering\",\"keyId\":\"KEY-STEELCO-1\",\"request\":{\"operationId\":\"op-1\",\"assetId\":\"INV-2026-000143\",\"expectedLedgerVersion\":\"3\",\"offeringId\":\"o-1\",\"valuationId\":\"val-1\",\"mode\":\"PUBLIC\",\"totalUnits\":\"10000\",\"offeredUnits\":\"6000\",\"closesAt\":\"2026-12-15T00:00:00Z\"}}",
+    "sha256": "fb2820193f9cb0dbbec57b0fc79a394c2ed17c889cefec9044ced8ed2acca991"
+  },
+  {
+    "name": "actionOpenSingleNoValuation",
+    "input": {
+      "channelId": "mychannel",
+      "action": "OpenOffering",
+      "keyId": "KEY-STEELCO-1",
+      "request": {
+        "operationId": "op-1",
+        "assetId": "INV-2026-000143",
+        "expectedLedgerVersion": "3",
+        "offeringId": "o-2",
+        "mode": "SINGLE",
+        "totalUnits": "1",
+        "offeredUnits": "1",
+        "closesAt": "2026-12-15T00:00:00Z",
+        "inviteeId": "ORG-HDFC"
+      }
+    },
+    "json": "{\"channelId\":\"mychannel\",\"action\":\"OpenOffering\",\"keyId\":\"KEY-STEELCO-1\",\"request\":{\"operationId\":\"op-1\",\"assetId\":\"INV-2026-000143\",\"expectedLedgerVersion\":\"3\",\"offeringId\":\"o-2\",\"mode\":\"SINGLE\",\"totalUnits\":\"1\",\"offeredUnits\":\"1\",\"closesAt\":\"2026-12-15T00:00:00Z\",\"inviteeId\":\"ORG-HDFC\"}}",
+    "sha256": "1162341eb358fe93e7db49a6f5b8198b9d7936a85ccc1a8445479367d9076cc2"
+  },
+  {
+    "name": "actionClose",
+    "input": {
+      "channelId": "mychannel",
+      "action": "CloseOffering",
+      "keyId": "KEY-STEELCO-1",
+      "request": {
+        "operationId": "op-1",
+        "assetId": "INV-2026-000143",
+        "expectedLedgerVersion": "3",
+        "offeringId": "o-1"
+      }
+    },
+    "json": "{\"channelId\":\"mychannel\",\"action\":\"CloseOffering\",\"keyId\":\"KEY-STEELCO-1\",\"request\":{\"operationId\":\"op-1\",\"assetId\":\"INV-2026-000143\",\"expectedLedgerVersion\":\"3\",\"offeringId\":\"o-1\"}}",
+    "sha256": "70a63cfc76c4244aca1d1ecc906a6c219fa0d6ac643e8cef36260f1fdc603bef"
+  },
+  {
+    "name": "actionResalePublic",
+    "input": {
+      "channelId": "mychannel",
+      "action": "CreateResaleListing",
+      "keyId": "KEY-PRIYA-1",
+      "request": {
+        "operationId": "op-1",
+        "assetId": "INV-2026-000143",
+        "expectedLedgerVersion": "3",
+        "offeringId": "o-3",
+        "sellerId": "ORG-PRIYA",
+        "mode": "PUBLIC",
+        "units": "50",
+        "unitPriceMinor": "71000",
+        "closesAt": "2026-12-20T00:00:00Z"
+      }
+    },
+    "json": "{\"channelId\":\"mychannel\",\"action\":\"CreateResaleListing\",\"keyId\":\"KEY-PRIYA-1\",\"request\":{\"operationId\":\"op-1\",\"assetId\":\"INV-2026-000143\",\"expectedLedgerVersion\":\"3\",\"offeringId\":\"o-3\",\"sellerId\":\"ORG-PRIYA\",\"mode\":\"PUBLIC\",\"units\":\"50\",\"unitPriceMinor\":\"71000\",\"closesAt\":\"2026-12-20T00:00:00Z\"}}",
+    "sha256": "1ac5b45b933bde885b9d90970ce84b98eec54a991a25ab5090a72506ca6ba703"
+  },
+  {
+    "name": "actionResaleSingle",
+    "input": {
+      "channelId": "mychannel",
+      "action": "CreateResaleListing",
+      "keyId": "KEY-HDFC-1",
+      "request": {
+        "operationId": "op-1",
+        "assetId": "INV-2026-000143",
+        "expectedLedgerVersion": "3",
+        "offeringId": "o-4",
+        "sellerId": "ORG-HDFC",
+        "mode": "SINGLE",
+        "units": "10000",
+        "dealTotalMinor": "700000000",
+        "inviteeId": "ORG-CITI",
+        "closesAt": "2026-12-20T00:00:00Z"
+      }
+    },
+    "json": "{\"channelId\":\"mychannel\",\"action\":\"CreateResaleListing\",\"keyId\":\"KEY-HDFC-1\",\"request\":{\"operationId\":\"op-1\",\"assetId\":\"INV-2026-000143\",\"expectedLedgerVersion\":\"3\",\"offeringId\":\"o-4\",\"sellerId\":\"ORG-HDFC\",\"mode\":\"SINGLE\",\"units\":\"10000\",\"dealTotalMinor\":\"700000000\",\"inviteeId\":\"ORG-CITI\",\"closesAt\":\"2026-12-20T00:00:00Z\"}}",
+    "sha256": "5d2e8d65f70f716a870695aed613fb8a366571114f805d09af55f3c750bf31b6"
+  },
+  {
+    "name": "actionCancel",
+    "input": {
+      "channelId": "mychannel",
+      "action": "BeginReservationCancellation",
+      "keyId": "KEY-PRIYA-1",
+      "request": {
+        "settlementId": "p-1",
+        "reasonCode": "BUYER_CANCELLED"
+      }
+    },
+    "json": "{\"channelId\":\"mychannel\",\"action\":\"BeginReservationCancellation\",\"keyId\":\"KEY-PRIYA-1\",\"request\":{\"settlementId\":\"p-1\",\"reasonCode\":\"BUYER_CANCELLED\"}}",
+    "sha256": "a6d42dbcee28d4fa6955dde7b238edd776e04ba19224b37a002e6cd95de79294"
+  },
+  {
+    "name": "purchasePublic",
+    "input": {
+      "channelId": "mychannel",
+      "purchaseId": "p-1",
+      "offeringId": "o-1",
+      "assetId": "INV-2026-000143",
+      "buyerId": "ORG-PRIYA",
+      "sellerId": "ORG-STEELCO",
+      "units": "100",
+      "unitPriceMinor": "70000",
+      "totalMinor": "7000000",
+      "currency": "INR",
+      "expiresAt": "2026-12-01T10:00:00Z",
+      "keyId": "KEY-PRIYA-1"
+    },
+    "json": "{\"channelId\":\"mychannel\",\"purchaseId\":\"p-1\",\"offeringId\":\"o-1\",\"assetId\":\"INV-2026-000143\",\"buyerId\":\"ORG-PRIYA\",\"sellerId\":\"ORG-STEELCO\",\"units\":\"100\",\"unitPriceMinor\":\"70000\",\"totalMinor\":\"7000000\",\"currency\":\"INR\",\"expiresAt\":\"2026-12-01T10:00:00Z\",\"keyId\":\"KEY-PRIYA-1\"}",
+    "sha256": "d362b08c7e5348aba1bf567b8dfc8dbbe4e82da9367907ff585dc414ae96ddcc"
+  },
+  {
+    "name": "purchaseInstitutional",
+    "input": {
+      "channelId": "mychannel",
+      "purchaseId": "p-1",
+      "offeringId": "o-1",
+      "assetId": "INV-2026-000143",
+      "buyerId": "ORG-PRIYA",
+      "sellerId": "ORG-STEELCO",
+      "units": "10000",
+      "unitPriceMinor": "",
+      "totalMinor": "695000000",
+      "currency": "INR",
+      "expiresAt": "2026-12-01T10:00:00Z",
+      "keyId": "KEY-PRIYA-1"
+    },
+    "json": "{\"channelId\":\"mychannel\",\"purchaseId\":\"p-1\",\"offeringId\":\"o-1\",\"assetId\":\"INV-2026-000143\",\"buyerId\":\"ORG-PRIYA\",\"sellerId\":\"ORG-STEELCO\",\"units\":\"10000\",\"unitPriceMinor\":\"\",\"totalMinor\":\"695000000\",\"currency\":\"INR\",\"expiresAt\":\"2026-12-01T10:00:00Z\",\"keyId\":\"KEY-PRIYA-1\"}",
+    "sha256": "9dee228c1f778863d7a15765023c5a26808c7a2528ce80ea7f3e5c3f00e9ed3a"
+  },
+  {
+    "name": "paymentReceiptHeld",
+    "input": {
+      "channelId": "mychannel",
+      "purpose": "FUNDS_HELD",
+      "providerId": "ORG-PAYSIM",
+      "keyId": "KEY-PAYSIM-1",
+      "settlementId": "p-1",
+      "consentDigest": "aa00000000000000000000000000000000000000000000000000000000000000",
+      "buyerId": "ORG-PRIYA",
+      "sellerId": "ORG-STEELCO",
+      "totalMinor": "7000000",
+      "currency": "INR",
+      "holdRef": "hold-1",
+      "operationRef": "simop-1",
+      "transferTxId": ""
+    },
+    "json": "{\"channelId\":\"mychannel\",\"purpose\":\"FUNDS_HELD\",\"providerId\":\"ORG-PAYSIM\",\"keyId\":\"KEY-PAYSIM-1\",\"settlementId\":\"p-1\",\"consentDigest\":\"aa00000000000000000000000000000000000000000000000000000000000000\",\"buyerId\":\"ORG-PRIYA\",\"sellerId\":\"ORG-STEELCO\",\"totalMinor\":\"7000000\",\"currency\":\"INR\",\"holdRef\":\"hold-1\",\"operationRef\":\"simop-1\",\"transferTxId\":\"\"}",
+    "sha256": "bbafc6f9220b479e0d1dd7988cb127df6f24504f94c5b237743da70247399bc8"
+  },
+  {
+    "name": "paymentReceiptCancelNoHold",
+    "input": {
+      "channelId": "mychannel",
+      "purpose": "SETTLEMENT_CANCELLED",
+      "providerId": "ORG-PAYSIM",
+      "keyId": "KEY-PAYSIM-1",
+      "settlementId": "p-1",
+      "consentDigest": "aa00000000000000000000000000000000000000000000000000000000000000",
+      "buyerId": "ORG-PRIYA",
+      "sellerId": "ORG-STEELCO",
+      "totalMinor": "7000000",
+      "currency": "INR",
+      "holdRef": "",
+      "operationRef": "simop-2",
+      "transferTxId": ""
+    },
+    "json": "{\"channelId\":\"mychannel\",\"purpose\":\"SETTLEMENT_CANCELLED\",\"providerId\":\"ORG-PAYSIM\",\"keyId\":\"KEY-PAYSIM-1\",\"settlementId\":\"p-1\",\"consentDigest\":\"aa00000000000000000000000000000000000000000000000000000000000000\",\"buyerId\":\"ORG-PRIYA\",\"sellerId\":\"ORG-STEELCO\",\"totalMinor\":\"7000000\",\"currency\":\"INR\",\"holdRef\":\"\",\"operationRef\":\"simop-2\",\"transferTxId\":\"\"}",
+    "sha256": "8995eea9e72b7f3c8d9e9afb520c843f858d0db41b08dba99051e23cdae8998e"
+  },
+  {
+    "name": "servicingReceipt",
+    "input": {
+      "postedAt": "2027-01-30T09:00:00Z",
+      "assetId": "INV-2026-000143",
+      "paymentId": "PRINCIPAL-1",
+      "channelId": "mychannel",
+      "agentId": "ORG-CITI",
+      "keyId": "KEY-CITI-AGENT-1",
+      "reference": "coll-1",
+      "purpose": "COLLECTION",
+      "account": "CITI-COLL-INV-2026-000143",
+      "partyId": "ORG-TATA",
+      "amountMinor": "725000000",
+      "currency": "INR",
+      "batchDigest": ""
+    },
+    "json": "{\"postedAt\":\"2027-01-30T09:00:00Z\",\"assetId\":\"INV-2026-000143\",\"paymentId\":\"PRINCIPAL-1\",\"channelId\":\"mychannel\",\"agentId\":\"ORG-CITI\",\"keyId\":\"KEY-CITI-AGENT-1\",\"reference\":\"coll-1\",\"purpose\":\"COLLECTION\",\"account\":\"CITI-COLL-INV-2026-000143\",\"partyId\":\"ORG-TATA\",\"amountMinor\":\"725000000\",\"currency\":\"INR\",\"batchDigest\":\"\"}",
+    "sha256": "276ac0e40c8643a61eb1a63e5ac4fe42c260547a2f59e5ff98293d802c573b5e"
+  },
+  {
+    "name": "servicingProof",
+    "input": {
+      "assetId": "INV-2026-000143",
+      "paymentId": "PRINCIPAL-1",
+      "proofHash": "aa00000000000000000000000000000000000000000000000000000000000000"
+    },
+    "json": "{\"assetId\":\"INV-2026-000143\",\"paymentId\":\"PRINCIPAL-1\",\"proofHash\":\"aa00000000000000000000000000000000000000000000000000000000000000\"}",
+    "sha256": "59ed717b36e00ae0adc16ef1dd8952fd64a4ce789206155199b37008c0c3fc63"
+  },
+  {
+    "name": "scheduleAssignment",
+    "input": {
+      "channelId": "mychannel",
+      "request": {
+        "assetId": "INV-2026-000143",
+        "schedule": {
+          "payerId": "ORG-TATA",
+          "agentId": "ORG-CITI",
+          "collectionAccount": "CITI-COLL-INV-2026-000143",
+          "payments": [
+            {
+              "id": "PRINCIPAL-1",
+              "kind": "PRINCIPAL",
+              "recordDate": "2027-01-27",
+              "dueDate": "2027-01-30",
+              "amountMinor": "725000000"
+            }
+          ]
+        },
+        "keyId": "KEY-STEELCO-1"
+      }
+    },
+    "json": "{\"channelId\":\"mychannel\",\"request\":{\"assetId\":\"INV-2026-000143\",\"schedule\":{\"payerId\":\"ORG-TATA\",\"agentId\":\"ORG-CITI\",\"collectionAccount\":\"CITI-COLL-INV-2026-000143\",\"payments\":[{\"id\":\"PRINCIPAL-1\",\"kind\":\"PRINCIPAL\",\"recordDate\":\"2027-01-27\",\"dueDate\":\"2027-01-30\",\"amountMinor\":\"725000000\"}]},\"keyId\":\"KEY-STEELCO-1\"}}",
+    "sha256": "939107a65e05da65ee9ae12edfb200ef17fe2372c5040003a261ff7b57ef64a5"
+  },
+  {
+    "name": "claimReference",
+    "input": {
+      "namespace": "GST_IRN",
+      "reference": "IRN-abc123"
+    },
+    "json": "{\"namespace\":\"GST_IRN\",\"reference\":\"IRN-abc123\"}",
+    "sha256": "0a57022cf7aff6972cda0eb5994224442873eee4cd2a3d645db85a8cfb9ea485"
+  },
+  {
+    "name": "lookup",
+    "input": {
+      "submitterScope": "cmVsYXk.aWQ",
+      "operationId": "op-1"
+    },
+    "json": "{\"submitterScope\":\"cmVsYXk.aWQ\",\"operationId\":\"op-1\"}",
+    "sha256": "1ea7fedac57ba26ff9f2cade06f82e59932bc044812532228457970063bb54d5"
+  },
+  {
+    "name": "escaping",
+    "input": {
+      "id": "a\u003cb\u003e\u0026c",
+      "ownerId": "₹ தமிழ் \u2028\u2029",
+      "publicKeyBase64": "quote\" back\\slash",
+      "revoked": false
+    },
+    "json": "{\"id\":\"a\\u003cb\\u003e\\u0026c\",\"ownerId\":\"₹ தமிழ் \\u2028\\u2029\",\"publicKeyBase64\":\"quote\\\" back\\\\slash\",\"revoked\":false}",
+    "sha256": "6d0dace723c18ad5ff2e06fb8cfbbd6519fa2902d0144ed7daf79c737972c928"
+  }
+]

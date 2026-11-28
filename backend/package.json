@@ -10,19 +10,54 @@
     "db:migrate": "prisma migrate dev",
     "db:generate": "prisma generate",
     "db:studio": "prisma studio",
-    "test": "jest",
-    "test:watch": "jest --watch",
-    "db:seed": "tsx prisma/seed.ts"
+    "test": "jest --selectProjects unit",
+    "test:int": "jest --selectProjects integration --runInBand",
+    "test:all": "npm test && npm run test:int",
+    "test:watch": "jest --selectProjects unit --watch",
+    "typecheck": "tsc --noEmit",
+    "db:seed": "tsx prisma/seed.ts",
+    "dev:worker": "tsx watch src/workers/main.ts",
+    "worker": "node dist/workers/main.js",
+    "keys:dev": "tsx scripts/gen-dev-keys.ts",
+    "ledger:bootstrap": "tsx scripts/ledger-bootstrap.ts",
+    "emulator": "cd ../tools/ledger-emulator && go run .",
+    "golden": "cd ../tools/ledger-emulator && go run ./cmd/golden ../../backend/src/__tests__/fixtures/golden",
+    "e2e:invoice": "tsx scripts/e2e-invoice.ts",
+    "e2e:bond": "tsx scripts/e2e-bond.ts"
+  },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
   },
   "jest": {
-    "preset": "ts-jest",
-    "testEnvironment": "node",
-    "testMatch": ["**/__tests__/**/*.test.ts"],
-    "moduleNameMapper": {
-      "^../config/prisma$": "<rootDir>/src/__tests__/__mocks__/prisma.ts"
-    }
+    "projects": [
+      {
+        "displayName": "unit",
+        "preset": "ts-jest",
+        "testEnvironment": "node",
+        "testMatch": [
+          "<rootDir>/src/__tests__/properties/**/*.test.ts",
+          "<rootDir>/src/__tests__/unit/**/*.test.ts"
+        ],
+        "moduleNameMapper": {
+          "^../config/prisma$": "<rootDir>/src/__tests__/__mocks__/prisma.ts"
+        }
+      },
+      {
+        "displayName": "integration",
+        "preset": "ts-jest",
+        "testEnvironment": "node",
+        "testMatch": [
+          "<rootDir>/src/__tests__/integration/**/*.int.test.ts"
+        ],
+        "globalSetup": "<rootDir>/src/__tests__/helpers/global-setup.ts",
+        "globalTeardown": "<rootDir>/src/__tests__/helpers/global-teardown.ts",
+        "testTimeout": 60000
+      }
+    ]
   },
   "dependencies": {
+    "@grpc/grpc-js": "^1.14.7",
+    "@hyperledger/fabric-gateway": "^1.13.0",
     "@prisma/client": "^5.22.0",
     "bcryptjs": "^2.4.3",
     "bullmq": "^5.13.0",
@@ -34,6 +69,8 @@
     "ioredis": "^5.4.1",
     "jose": "^5.9.6",
     "morgan": "^1.10.0",
+    "multer": "^2.5.0",
+    "pdf-parse": "^1.1.1",
     "swagger-ui-express": "^5.0.1",
     "uuid": "^10.0.0",
     "zod": "^3.23.8"
@@ -44,12 +81,16 @@
     "@types/express": "^5.0.0",
     "@types/jest": "^30.0.0",
     "@types/morgan": "^1.9.9",
+    "@types/multer": "^2.3.0",
     "@types/node": "^22.9.0",
+    "@types/pdf-parse": "^1.1.5",
+    "@types/supertest": "^7.2.1",
     "@types/swagger-ui-express": "^4.1.8",
     "@types/uuid": "^10.0.0",
     "fast-check": "^4.10.2",
     "jest": "^30.5.2",
     "prisma": "^5.22.0",
+    "supertest": "^7.3.2",
     "ts-jest": "^29.4.15",
     "tsx": "^4.19.2",
     "typescript": "^5.6.3"

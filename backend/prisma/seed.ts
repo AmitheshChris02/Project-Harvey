@@ -14,6 +14,9 @@ import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { randomUUID } from 'crypto';
+import * as path from 'path';
+import { seedRail } from '../src/seed/rail-seed';
+import { ensureDevKeys } from '../src/config/dev-keys';
 
 const prisma = new PrismaClient();
 
@@ -345,8 +348,15 @@ async function main() {
     console.log('✓ Marketplace listing already exists');
   }
 
+  // ── Rail: ledger participants, signing identities, simulated balances ───
+  const devKeysFile = path.resolve(process.env.DEV_KEYS_FILE ?? './.keys/dev-keys.json');
+  await seedRail(prisma, ensureDevKeys(devKeysFile));
+  console.log('✓ Rail participants, signing identities and simulated balances ready');
+
   console.log('\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
   console.log('Demo login credentials (password: Password123)\n');
+  console.log('  CITI_VALUATION  citival@tasr.demo');
+  console.log('  CITI_OPERATIONS citichecker@tasr.demo (payout checker)');
   console.log('  ORIGINATOR      steelco@tasr.demo');
   console.log('  OBLIGOR         tata@tasr.demo');
   console.log('  CITI_BUYER      citi@tasr.demo');

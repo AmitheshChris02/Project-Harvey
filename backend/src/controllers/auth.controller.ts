@@ -4,13 +4,14 @@ import { SignJWT } from 'jose';
 import prisma from '../config/prisma';
 import { ROLE_PERMISSIONS, ROLE_DEFAULT_WORKSPACE, ROLE_ALLOWED_WORKSPACES } from '../config/permissions';
 import type { AppRole } from '../types';
+import { config } from '../config/env';
 
 const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET ?? 'dev-secret-change-me');
 const JWT_EXPIRY = '8h';
 
 const ALL_ROLES: AppRole[] = [
   'ORIGINATOR', 'OBLIGOR', 'BANK_FINANCIER', 'CITI_BUYER',
-  'MUNICIPAL_ISSUER', 'PUBLIC_INVESTOR', 'CITI_OPERATIONS',
+  'MUNICIPAL_ISSUER', 'PUBLIC_INVESTOR', 'CITI_OPERATIONS', 'CITI_VALUATION',
   'REGULATOR_OBSERVER', 'NETWORK_ADMIN', 'VERIFIER',
 ];
 
@@ -27,6 +28,11 @@ export async function register(req: Request, res: Response, next: NextFunction) 
     }
     if (!ALL_ROLES.includes(role)) {
       res.status(400).json({ error: `Invalid role. Must be one of: ${ALL_ROLES.join(', ')}` });
+      return;
+    }
+    // Privileged roles come from governance, not from the caller (plan decision D12).
+    if (!config().ALLOW_OPEN_ROLE_SIGNUP && role !== 'PUBLIC_INVESTOR') {
+      res.status(403).json({ error: { code: 'ROLE_REQUIRES_GOVERNANCE', message: 'Only PUBLIC_INVESTOR accounts can self-register' } });
       return;
     }
 

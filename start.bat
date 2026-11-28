@@ -30,7 +30,7 @@ if %errorlevel% neq 0 (
         exit /b 1
     )
     echo [SETUP] Container created. Waiting 5 s for Postgres to be ready...
-    timeout /t 5 /nobreak >nul
+    ping -n 6 127.0.0.1 >nul
 )
 echo [SETUP] PostgreSQL is up.
 echo.
@@ -69,25 +69,77 @@ if not exist "node_modules" (
     call npm install
 )
 
-:: ── 5. Push Prisma schema (safe to run every time — idempotent) ────────────
-echo [SETUP] Pushing Prisma schema to database...
-cd backend
-call npx prisma db push --accept-data-loss >nul 2>&1
+:: ── 5. Ledger emulator (runs the real Go chaincode; state persists across restarts) ─
+where go >nul 2>&1
 if %errorlevel% neq 0 (
-    echo [WARN] Prisma db push reported an issue — trying again with force flag...
-    call npx prisma db push --force-reset >nul 2>&1
+    if exist "C:\Program Files\Go\bin\go.exe" (
+        set "PATH=%PATH%;C:\Program Files\Go\bin"
+    ) else (
+        echo  [ERROR] Go is required for the ledger emulator. Install it: winget install GoLang.Go
+        pause
+        exit /b 1
+    )
+)
+echo [SETUP] Building the ledger emulator...
+pushd tools\ledger-emulator
+call go build -o bin\ledger-emulator.exe .
+if %errorlevel% neq 0 (
+    echo  [ERROR] Ledger emulator build failed.
+    popd
+    pause
+    exit /b 1
+)
+popd
+curl -s http://127.0.0.1:7545/identities >nul 2>&1
+if %errorlevel% neq 0 (
+    echo [SETUP] Starting the ledger emulator on port 7545...
+    rem /D sets the working directory, so the paths below stay relative (the repo path contains spaces).
+    start "Harvey ledger emulator" /min /D "%~dp0tools\ledger-emulator" cmd /c "set EMULATOR_PORT=7545&& set EMULATOR_STATE_FILE=.state\state.json&& bin\ledger-emulator.exe"
+    for /l %%i in (1,1,30) do (
+        curl -s http://127.0.0.1:7545/identities >nul 2>&1 && goto :emulator_ready
+        ping -n 2 127.0.0.1 >nul
+    )
+    echo  [ERROR] The ledger emulator did not start.
+    pause
+    exit /b 1
+)
+:emulator_ready
+echo [SETUP] Ledger emulator is up.
+
+:: ── 6. Apply database migrations (never resets data) ──────────────────────
+echo [SETUP] Applying database migrations...
+cd backend
+call npx prisma generate >nul 2>&1
+call npx prisma migrate deploy
+if %errorlevel% neq 0 (
+    echo.
+    echo  [ERROR] Migrations could not be applied. If this database was created with
+    echo  "prisma db push" or by another branch, reset it once (this deletes its data):
+    echo      cd backend ^&^& npx prisma migrate reset
+    cd ..
+    pause
+    exit /b 1
 )
 echo [SETUP] Schema is up to date.
 
-:: ── 6. Run seed (idempotent — skips rows that already exist) ───────────────
+:: ── 7. Seed, dev keys and ledger trust setup (all idempotent) ──────────────
 echo [SETUP] Running database seed...
+call npm run keys:dev
 call npm run db:seed
-echo [SETUP] Seed complete.
+echo [SETUP] Bootstrapping the ledger (governance, participants, keys, definitions)...
+call npm run ledger:bootstrap
+if %errorlevel% neq 0 (
+    echo  [ERROR] Ledger bootstrap failed. See the output above.
+    cd ..
+    pause
+    exit /b 1
+)
+echo [SETUP] Seed and ledger bootstrap complete.
 cd ..
 
 echo.
 echo  All set. Starting dev servers...
 echo.
 
-:: ── 7. Launch everything ──────────────────────────────────────────────────
+:: ── 8. Launch everything ──────────────────────────────────────────────────
 npm run dev

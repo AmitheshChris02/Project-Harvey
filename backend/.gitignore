@@ -3,3 +3,7 @@ dist
 .env
 *.pem
 *.key
+.keys/
+storage/
+config/drunix-identities.json
+storage-e2e/

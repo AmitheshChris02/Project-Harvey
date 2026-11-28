@@ -391,8 +391,6 @@ export const swaggerSpec = {
           401: { description: 'Unauthorized' },
         },
       },
-    },
-    '/api/marketplace/listings': {
       post: {
         tags: ['Marketplace'],
         summary: 'Create a secondary market listing',
