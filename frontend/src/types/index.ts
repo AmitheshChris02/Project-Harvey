@@ -1,3 +1,28 @@
+// ── New domain types ──────────────────────────────────────────────────────────
+export type {
+  SubmissionStatus,
+  AssetSubmission,
+  InvoiceFields,
+  ReviewIssue,
+  ValidationStage,
+  TokenizationParams,
+} from './invoice';
+
+export type {
+  OfferStatus,
+  DirectOffer,
+  QuoteRound,
+} from './offer';
+
+export type { DistributionMode } from './distribution';
+
+export type {
+  KycStatus,
+  OrgVerificationStatus,
+  ActivityLogEntry,
+} from './profile';
+
+// ── Existing types (unchanged) ────────────────────────────────────────────────
 export type Role="ORIGINATOR"|"OBLIGOR"|"BANK_FINANCIER"|"CITI_BUYER"|"MUNICIPAL_ISSUER"|"PUBLIC_INVESTOR"|"CITI_OPERATIONS"|"NETWORK_ADMIN"|"REGULATOR_OBSERVER"|"VERIFIER";
 export type AssetType="INVOICE"|"MUNICIPAL_BOND";
 export type VerificationStatus="PENDING"|"VERIFIED"|"DISPUTED"|"REJECTED";
