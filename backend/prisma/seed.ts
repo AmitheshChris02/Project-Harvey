@@ -69,6 +69,11 @@ async function main() {
         });
       }
     }
+    await tx.simulatorAccount.upsert({
+      where: { participantId_currency: { participantId: 'investor', currency: 'INR' } },
+      create: { id: 'investor:INR', participantId: 'investor', currency: 'INR', balanceMinor: 10_000_000n },
+      update: {},
+    });
   }, { timeout: 30_000 });
 
   console.log('Seeded SteelCo, Tata, Citi (maker and checker), HDFC, Harvey and test buyer demo accounts.');

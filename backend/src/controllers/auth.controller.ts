@@ -7,6 +7,7 @@ import type { AppRole } from '../types';
 
 const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET ?? 'dev-secret-change-me');
 const JWT_EXPIRY = '8h';
+const DEMO_STARTING_BALANCE_MINOR = 1_000_000_000n; // INR 1 crore in paise.
 
 const ALL_ROLES: AppRole[] = [
   'ORIGINATOR', 'OBLIGOR', 'BANK_FINANCIER', 'CITI_BUYER',
@@ -36,34 +37,54 @@ export async function register(req: Request, res: Response, next: NextFunction) 
       return;
     }
 
-    // Upsert organization
     const mspId = ['CITI_BUYER', 'CITI_OPERATIONS'].includes(role) ? 'CitiMSP' : 'MarketParticipantMSP';
-    const org = await prisma.organization.upsert({
-      where: { name: organizationName },
-      update: {},
-      create: { name: organizationName, mspId },
-    });
-
-    // Upsert role record
-    const roleRecord = await prisma.role.upsert({
-      where: { name: role },
-      update: {},
-      create: { name: role },
-    });
-
     const passwordHash = await bcrypt.hash(password, 12);
-    const user = await prisma.user.create({
-      data: {
-        name,
-        email,
-        passwordHash,
-        organizationId: org.id,
-        roleAssignments: { create: { roleId: roleRecord.id } },
-      },
+    const { org, user, demoBalance } = await prisma.$transaction(async (tx) => {
+      const org = await tx.organization.upsert({
+        where: { name: organizationName },
+        update: {},
+        create: { name: organizationName, mspId },
+      });
+
+      // Upsert role record
+      const roleRecord = await tx.role.upsert({
+        where: { name: role },
+        update: {},
+        create: { name: role },
+      });
+
+      const user = await tx.user.create({
+        data: {
+          name,
+          email,
+          passwordHash,
+          organizationId: org.id,
+          roleAssignments: { create: { roleId: roleRecord.id } },
+        },
+      });
+
+      let demoBalance;
+      if (process.env.NODE_ENV !== 'production') {
+        const participants = await tx.ledgerParticipant.findMany({
+          where: { organizationId: org.id, channelId: process.env.DRUNIX_CHANNEL ?? 'harvey', admitted: true },
+          select: { participantId: true },
+          take: 2,
+        });
+        const participantId = participants.length === 1 ? participants[0].participantId : org.id;
+        const isIndividual = role === 'PUBLIC_INVESTOR' && participants.length === 0;
+        const accountOwner = isIndividual ? user.id : participantId;
+        const account = await tx.simulatorAccount.upsert({
+          where: { participantId_currency: { participantId: accountOwner, currency: 'INR' } },
+          create: { id: accountOwner + ':INR', participantId: accountOwner, currency: 'INR', balanceMinor: DEMO_STARTING_BALANCE_MINOR },
+          update: {},
+        });
+        demoBalance = { currency: account.currency, availableMinor: (account.balanceMinor - account.heldMinor).toString() };
+      }
+      return { org, user, demoBalance };
     });
 
     const token = await buildToken(user.id, user.name, user.email, role, org.id, org.name, mspId);
-    res.status(201).json({ token, user: buildUserPayload(user.id, user.name, user.email, role, org.id, org.name, mspId) });
+    res.status(201).json({ token, user: buildUserPayload(user.id, user.name, user.email, role, org.id, org.name, mspId), demoBalance });
   } catch (e) { next(e); }
 }
 
