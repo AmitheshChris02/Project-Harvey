@@ -12,6 +12,7 @@ const handlers = {
   EXTRACT_INVOICE: runExtraction,
   VERIFY_INVOICE: verifyInvoice,
   REGISTER_INVOICE: registerInvoice,
+  REGISTER_BOND: registerInvoice,
   // Shared invoice and bond workers: purchase settlement and scheduled-payment servicing.
   [SETTLEMENT_JOB]: runSettlement,
   ...servicingHandlers,

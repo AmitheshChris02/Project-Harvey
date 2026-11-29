@@ -2,6 +2,8 @@
 // final units, direct decline and private direct acceptance, and competing institutional quotes
 // with simultaneous winner selection.
 import prisma from '../../config/prisma';
+import { getPaymentAdapter } from '../../integrations/payments/simulator.adapter';
+import { setClock } from './rail-fixture';
 import { BOND_TYPE_CODE } from '../../config/rail';
 import {
   addMonths, bootstrap, citiValues, inDays, issueDate, login, registerAsset, runJobs, version, type Session,
@@ -67,6 +69,52 @@ describe('invoice', () => {
     expect(holdings.body.items.find((h: { assetId: string }) => h.assetId === invoiceId).ownedUnits).toBe('30');
     expect((await prisma.holding.findUniqueOrThrow({ where: { assetId_holderParticipantId: { assetId: invoiceId, holderParticipantId: 'steelco' } } })).ownedUnits).toBe(70n);
   });
+  it('locks a holder resale and settles a second participant purchase through the payment adapter', async () => {
+    const holding = async () => (await investor.get('/api/me/holdings')).body.items.find((h: any) => h.assetId === invoiceId);
+    const path = `/api/me/holdings/${invoiceId}/sell-orders`;
+    const input = { units: '8', unitPriceMinor: '1234', expiresAt: inDays(1), expectedLedgerVersion: (await holding()).ledgerVersion };
+    const listed = await investor.post(path, input);
+    expect(listed.status).toBe(200);
+    const id = listed.body.offeringId;
+    expect(await holding()).toMatchObject({ ownedUnits: '30', lockedUnits: '8', freeUnits: '22' });
+    expect((await investor.post(path, { ...input, units: '23', expectedLedgerVersion: (await holding()).ledgerVersion })).status).toBe(409);
+    expect((await hdfc.get('/api/marketplace/listings')).body.items.some((l: any) => l.offeringId === id)).toBe(true);
+    expect((await investor.post(`/api/offerings/${id}/purchases`, { units: '1' })).status).toBe(422);
+    const bought = await hdfc.post(`/api/offerings/${id}/purchases`, { units: '3' });
+    expect(bought.status).toBe(202);
+    await runJobs({ prefix: 'settlement:' });
+    expect((await hdfc.get(bought.body.statusUrl)).body).toMatchObject({ status: 'COMPLETED', paymentStatus: 'RELEASED', totalMinor: '3702' });
+    expect(await holding()).toMatchObject({ ownedUnits: '27', lockedUnits: '5', freeUnits: '22' });
+    expect((await hdfc.get('/api/me/holdings')).body.items.find((h: any) => h.assetId === invoiceId).ownedUnits).toBe('3');
+    expect((await investor.get('/api/me/orders')).body.trades).toEqual(expect.arrayContaining([expect.objectContaining({ offeringId: id, side: 'SELL' })]));
+    expect((await hdfc.get('/api/me/orders')).body.trades).toEqual(expect.arrayContaining([expect.objectContaining({ offeringId: id, side: 'BUY' })]));
+    expect((await axis.get('/api/me/orders')).body.trades.some((t: any) => t.offeringId === id)).toBe(false);
+    const payment = await prisma.scheduledPayment.findUniqueOrThrow({ where: { assetId_paymentId: { assetId: invoiceId, paymentId: 'principal' } } });
+    try {
+      await setClock(payment.recordDate);
+      await runJobs({ prefix: `snapshot:${invoiceId}:principal` });
+      const entries = await prisma.snapshotEntry.findMany({ where: { assetId: invoiceId, paymentId: 'principal' }, orderBy: { holderParticipantId: 'asc' } });
+      expect(entries.map(e => [e.holderParticipantId, e.units])).toEqual([['hdfc',3n], ['investor',27n], ['steelco',70n]]);
+      await setClock(payment.dueDate);
+      await runJobs({ prefix: `due:${invoiceId}:principal` });
+      await getPaymentAdapter().receivePayerFunds({ agentId: 'citi', reference: 'INV-PRINCIPAL', account: payment.collectionAccountRef,
+        payerId: 'tata', assetId: invoiceId, paymentId: 'principal', amountMinor: payment.amountMinor.toString(), currency: 'INR' });
+      const received = await citiops.post(`/api/operations/collections/${invoiceId}/principal/receipts`, { receiptReference: 'INV-PRINCIPAL' });
+      expect(received.body.fundingStatus).toBe('FUNDED');
+      await runJobs({ prefix: `prepare:${invoiceId}:principal` });
+      const checker = await login('citichecker');
+      const url = `/api/operations/payout-batches/${invoiceId}/principal`;
+      const batch = await checker.get(url);
+      expect((await checker.post(url+'/approval', { digest: batch.body.digest })).status).toBe(200);
+      await runJobs({ jobTypes: ['SERVICING_PAYOUT','SERVICING_CLOSE','SERVICING_REDEEM'] });
+      const items = await prisma.payoutItem.findMany({ where: { assetId: invoiceId }, orderBy: { holderParticipantId: 'asc' } });
+      expect(items.map(i => [i.holderParticipantId,i.amountMinor,i.status])).toEqual([
+        ['hdfc',21750000n,'PAID'], ['investor',195750000n,'PAID'], ['steelco',507500000n,'PAID'],
+      ]);
+      expect((await prisma.asset.findUniqueOrThrow({ where: { assetId: invoiceId } })).ledgerState).toBe('REDEEMED');
+    } finally { await setClock(null); }
+  });
+
 });
 
 describe('institutional routes', () => {

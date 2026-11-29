@@ -25,6 +25,7 @@ export default async function globalSetup() {
     writeFileSync(path.join(keyDir, `${keyId}.pem`), privateKey.export({ format: 'pem', type: 'pkcs8' }), { mode: 0o600 });
   }
   Object.assign(process.env, {
+    HARVEY_FIXTURE_VERIFIER: 'true',
     DATABASE_URL: databaseUrl, NODE_ENV: 'test', LEDGER_MODE: 'emulator', LEDGER_EMULATOR_URL: emulatorUrl,
     DRUNIX_CHANNEL: 'mychannel', HARVEY_DEMO_SIGNING: 'true', HARVEY_DEMO_KEY_DIR: keyDir, JWT_SECRET: 'integration-test-secret',
   });

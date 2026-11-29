@@ -33,6 +33,21 @@ const page = [
 ];
 
 export const postValuationPaths = {
+  '/api/bonds/submissions': { post: { tags: ['Municipal bonds'], summary: 'Sign and queue a municipal issuance with the demo verifier',
+    requestBody: body({ type: 'object', required: ['issuanceReference','documentHash','currency','faceValueMinor','issueDate','maturityDate','definitionVersion'],
+      properties: { issuanceReference: { type: 'string', example: 'DEMO-BOND-001' }, documentHash: { type: 'string', description: 'SHA-256 of issuance evidence', pattern: '^[a-f0-9]{64}$' },
+        currency: { type: 'string', enum: ['INR'] }, faceValueMinor: amount, issueDate: { type: 'string', format: 'date' },
+        maturityDate: { type: 'string', format: 'date' }, definitionVersion: { type: 'integer', minimum: 1, description: 'Activated coupon-enabled municipal bond definition version' } } }),
+    responses: { 202: { description: 'Returns submissionId, assetId, operationId and statusUrl' }, ...errors } } },
+  '/api/bonds/submissions/{id}': { get: { tags: ['Municipal bonds'], summary: 'Check municipal issuance registration',
+    parameters: [path('id','Submission ID')], responses: { ...ok('Status, issues and confirmed asset ID'), ...errors } } },
+  '/api/me/orders': { get: { tags: marketTags, summary: 'View my sell orders and purchase or sale history',
+    responses: { ...ok('Sell orders and trades scoped to the authenticated participant'), ...errors } } },
+  '/api/me/holdings/{assetId}/sell-orders': { post: { tags: marketTags, parameters: [assetId],
+    summary: 'List free holding units for public resale',
+    requestBody: body({ type: 'object', required: ['units', 'unitPriceMinor', 'expiresAt', 'expectedLedgerVersion'],
+      properties: { units: amount, unitPriceMinor: amount, expiresAt: instant, expectedLedgerVersion: version } }),
+    responses: { ...ok('Committed listing and offering ID'), ...uncertain, ...errors } } },
   '/api/assets/custodian/{id}/valuation': {
     parameters: [path('id', 'Invoice or bond asset ID')],
     post: {

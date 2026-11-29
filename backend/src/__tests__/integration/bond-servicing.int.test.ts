@@ -23,7 +23,18 @@ beforeAll(async () => {
 });
 afterAll(async () => { await setClock(null); await prisma.$disconnect(); });
 
-const bond = () => registerAsset({ typeCode: BOND_TYPE_CODE, originator: 'chennai', faceValueMinor: FACE, issueDate: issue, maturityDate: maturity });
+let issuance = 0;
+async function bond() {
+  const body = { issuanceReference: 'DEMO-BOND-' + ++issuance, documentHash: 'a'.repeat(64), currency: 'INR',
+    definitionVersion: 1, faceValueMinor: FACE, issueDate: issue, maturityDate: maturity };
+  expect((await steelco.post('/api/bonds/submissions', body)).status).toBe(403);
+  const submission = await chennai.post('/api/bonds/submissions', body);
+  expect(submission.status).toBe(202);
+  await runJobs({ jobTypes: ['REGISTER_BOND'] });
+  const status = await chennai.get(submission.body.statusUrl);
+  expect(status.body).toMatchObject({ status: 'REGISTERED', assetId: submission.body.assetId });
+  return status.body.assetId as string;
+}
 
 async function fund(assetId: string, paymentId: string, reference: string, amountMinor: string) {
   await getPaymentAdapter().receivePayerFunds({ agentId: 'citi', reference, account: 'citi-collections', payerId: 'chennai',

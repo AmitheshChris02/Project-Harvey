@@ -13,6 +13,7 @@ import submissionRoutes from './routes/submissions.routes';
 import payerRoutes from './routes/payer.routes';
 import assetRoutes from './routes/assets.routes';
 import invoiceDetailsRoutes from './routes/invoice-details.routes';
+import bondRoutes from './routes/bonds.routes';
 import citiInvoiceRoutes from './routes/citi-invoices.routes';
 import workflowEventsRoutes from './routes/workflow-events.routes';
 import postValuationRoutes from './routes/post-valuation.routes';
@@ -36,6 +37,7 @@ app.use('/api/assets/custodian', citiInvoiceRoutes);
 app.use('/api', postValuationRoutes);
 app.use('/api/assets', assetRoutes);
 app.use('/api/invoices', invoiceDetailsRoutes);
+app.use('/api/bonds/submissions', bondRoutes);
 app.use('/api/invoices/custodian', citiInvoiceRoutes);
 app.use('/api/workflow-events', workflowEventsRoutes);
 

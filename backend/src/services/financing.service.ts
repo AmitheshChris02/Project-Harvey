@@ -10,7 +10,7 @@ import { Prisma, type Asset, type FinancingRequest } from '@prisma/client';
 import prisma from '../config/prisma';
 import { assetTypeLabel, channelId } from '../config/rail';
 import { encodeGoBytes } from '../lib/canonical/go-json';
-import { OpenOfferingSpec, PurchaseInstructionSpec } from '../lib/canonical/specs';
+import { OpenOfferingSpec, PurchaseInstructionSpec, ResaleListingSpec } from '../lib/canonical/specs';
 import { sha256Hex } from '../lib/crypto/digest';
 import type { AuthenticatedUser } from '../types';
 import { createAuditEvent } from '../utils/audit';
@@ -370,6 +370,7 @@ export async function publicListings(filter: { assetTypeCode?: string; cursor?: 
       const cutoff = freeze && freeze < l.expiresAt ? freeze : l.expiresAt;
       return {
         assetType: assetTypeLabel(l.asset.assetTypeCode), assetId: l.assetId, offeringId: l.ledgerOfferingId,
+        sellerParticipantId: l.sellerParticipantId,
         unitPriceMinor: l.unitPriceMinor?.toString() ?? null, currency: l.currency, availableUnits: l.availableUnits.toString(),
         listedUnits: l.listedUnits.toString(), faceValueMinor: l.asset.faceValueMinor.toString(),
         maturityDate: l.asset.maturityDate.toISOString().slice(0, 10), closesAt: l.expiresAt.toISOString(), cutoff: cutoff.toISOString(),
@@ -452,6 +453,60 @@ export async function myHoldings(user: AuthenticatedUser) {
     assetId: h.assetId, assetType: assetTypeLabel(h.asset.assetTypeCode), ownedUnits: h.ownedUnits.toString(),
     lockedUnits: h.lockedUnits.toString(), freeUnits: (h.ownedUnits - h.lockedUnits).toString(),
     totalUnits: h.asset.totalUnits?.toString() ?? null, currency: h.asset.currency, assetState: h.asset.ledgerState,
+    ledgerVersion: h.asset.ledgerVersion,
     maturityDate: h.asset.maturityDate.toISOString().slice(0, 10), ledgerTxId: h.ledgerTxId,
   })) };
+}
+
+export async function sellHolding(user: AuthenticatedUser, assetId: string, input: {
+  units: string; unitPriceMinor: string; expiresAt: string; expectedLedgerVersion: string;
+}) {
+  const seller = await participantOf(user);
+  const holding = await prisma.holding.findFirst({ where: { assetId, holderParticipantId: seller.participantId,
+    asset: { ledgerChannel: seller.channelId } }, include: { asset: true } });
+  if (!holding) throw new SubmissionError(404, 'HOLDING_NOT_FOUND', 'Holding not found');
+  const asset = holding.asset;
+  if (asset.ledgerVersion !== input.expectedLedgerVersion) throw new SubmissionError(409, 'STALE_ASSET', 'Reload your holding');
+  if (BigInt(input.units) > holding.ownedUnits - holding.lockedUnits) throw new SubmissionError(409, 'INSUFFICIENT_FREE_UNITS', 'Units already sold or locked');
+  const expiry = new Date(input.expiresAt);
+  if (expiry.getTime() <= Date.now() || expiry >= asset.maturityDate) throw new SubmissionError(422, 'INVALID_EXPIRY', 'Choose a future expiry before maturity');
+  const operationId = randomUUID();
+  const request = { operationId, assetId, expectedLedgerVersion: input.expectedLedgerVersion,
+    offeringId: `resale-${operationId}`, sellerId: seller.participantId, mode: 'PUBLIC',
+    units: input.units, unitPriceMinor: input.unitPriceMinor, closesAt: rfc3339(expiry) };
+  return executeAssetAction({
+    user, asset, participantId: seller.participantId, type: `RESALE:${seller.participantId}`, fn: 'CreateResaleListing',
+    spec: ResaleListingSpec, request, terms: input, projection: () => ({}),
+    prepare: async () => {
+      const result = await evaluate('QueryContract', 'ReadHolding', assetId, seller.participantId);
+      if (!result.ok) throw new Error('Unable to refresh committed holding');
+      return result.value;
+    },
+    afterCommit: async (tx, ctx, current) => {
+      const r = ctx.request;
+      await tx.holding.update({ where: { assetId_holderParticipantId: { assetId, holderParticipantId: seller.participantId } },
+        data: { ownedUnits: BigInt(current.ownedUnits), lockedUnits: BigInt(current.lockedUnits), ledgerTxId: ctx.txId } });
+      await tx.marketplaceListing.create({ data: { assetId, ledgerOfferingId: r.offeringId, sellerParticipantId: seller.participantId,
+        saleRoute: 'PUBLIC', currency: asset.currency, listedUnits: BigInt(r.units), availableUnits: BigInt(r.units), reservedUnits: 0n,
+        unitPriceMinor: BigInt(r.unitPriceMinor), status: 'OPEN', expiresAt: new Date(r.closesAt), ledgerTxId: ctx.txId } });
+    },
+    extraBody: (ctx) => ({ offeringId: ctx.request.offeringId }),
+  });
+}
+
+export async function myOrders(user: AuthenticatedUser) {
+  const { participantId, channelId } = await participantOf(user);
+  const [listings, purchases] = await Promise.all([
+    prisma.marketplaceListing.findMany({ where: { sellerParticipantId: participantId, asset: { ledgerChannel: channelId } }, orderBy: { createdAt: 'desc' } }),
+    prisma.purchaseConsent.findMany({ where: { channelId, OR: [{ buyerParticipantId: participantId }, { sellerParticipantId: participantId }] },
+      include: { settlement: true }, orderBy: { createdAt: 'desc' } }),
+  ]);
+  return {
+    sellOrders: listings.map(l => ({ offeringId: l.ledgerOfferingId, assetId: l.assetId, status: l.status, route: l.saleRoute,
+      units: String(l.listedUnits), availableUnits: String(l.availableUnits), reservedUnits: String(l.reservedUnits),
+      unitPriceMinor: l.unitPriceMinor?.toString() ?? null, currency: l.currency, expiresAt: l.expiresAt })),
+    trades: purchases.map(p => ({ purchaseId: p.id, assetId: p.assetId, offeringId: p.ledgerOfferingId,
+      side: p.buyerParticipantId === participantId ? 'BUY' : 'SELL', units: String(p.units), totalMinor: String(p.totalMinor),
+      currency: p.currency, status: p.settlement?.state ?? 'CREATED', statusUrl: `/api/purchases/${p.id}` })),
+  };
 }

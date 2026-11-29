@@ -12,7 +12,7 @@ import { authenticate } from '../middleware/authentication';
 import { authorize } from '../middleware/authorization';
 import { executeAssetAction } from '../services/asset-action.service';
 import {
-  createFinancingRequest, listForInstitution, listResponses, myHoldings, publicListings, purchaseView, respond, select, startPurchase,
+  createFinancingRequest, listForInstitution, listResponses, myHoldings, myOrders, sellHolding, publicListings, purchaseView, respond, select, startPurchase,
 } from '../services/financing.service';
 import { markCommitted, statusUrl, submitTracked } from '../services/ledger-call.service';
 import { participantKeyId, signAsParticipant } from '../services/participant-signer.service';
@@ -229,6 +229,18 @@ router.get<{ id: string }>('/purchases/:id', authenticate, async (req, res, next
 
 router.get('/me/holdings', authenticate, async (req, res, next) => {
   try { res.json(await myHoldings(actor(req))); } catch (error) { handle(error, res, next); }
+});
+
+router.get('/me/orders', authenticate, async (req, res, next) => {
+  try { res.json(await myOrders(actor(req))); } catch (error) { handle(error, res, next); }
+});
+
+router.post<{ assetId: string }>('/me/holdings/:assetId/sell-orders', authenticate, authorize('marketplace:list'), async (req, res, next) => {
+  try {
+    const input = z.object({ units: positive, unitPriceMinor: positive, expiresAt: instant, expectedLedgerVersion: positive }).strict().parse(req.body);
+    const result = await sellHolding(actor(req), req.params.assetId, input);
+    res.status(result.status).json(result.body);
+  } catch (error) { handle(error, res, next); }
 });
 
 // ------------------------------------------------------------------ holder-facing payment progress

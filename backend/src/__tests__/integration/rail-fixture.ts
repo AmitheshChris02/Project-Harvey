@@ -169,7 +169,8 @@ export async function citiValues(citi: Session, assetId: string, valuation: Reco
   return valued.body.operationId as string;
 }
 
-const handlers: Record<string, (job: any) => Promise<void>> = { ...servicingHandlers, [SETTLEMENT_JOB]: runSettlement };
+import { registerInvoice } from '../../workers/register-invoice';
+const handlers: Record<string, (job: any) => Promise<void>> = { ...servicingHandlers, [SETTLEMENT_JOB]: runSettlement, REGISTER_BOND: registerInvoice };
 
 /** Makes matching pending jobs due now and runs every due job of the selected types. */
 export async function runJobs(filter: { prefix?: string; jobTypes?: string[] } = {}, max = 60) {

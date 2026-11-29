@@ -12,11 +12,11 @@ export const ROLE_PERMISSIONS: Record<AppRole, string[]> = {
   ],
   BANK_FINANCIER: [
     'overview', 'explore', 'requests', 'portfolio', 'transactions', 'documents',
-    'assets:read', 'invoices:offer', 'marketplace:read', 'marketplace:order', 'transactions:read', 'financing:respond',
+    'assets:read', 'invoices:offer', 'marketplace:read', 'marketplace:order', 'marketplace:list', 'transactions:read', 'financing:respond',
   ],
   CITI_BUYER: [
     'overview', 'explore', 'requests', 'portfolio', 'transactions', 'documents',
-    'assets:read', 'invoices:offer', 'invoices:accept-offer', 'marketplace:read', 'transactions:read', 'financing:respond',
+    'assets:read', 'invoices:offer', 'invoices:accept-offer', 'marketplace:read', 'marketplace:list', 'transactions:read', 'financing:respond',
   ],
   MUNICIPAL_ISSUER: [
     'overview', 'explore', 'originate-bond', 'portfolio', 'transactions', 'documents',
