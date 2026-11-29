@@ -1,4 +1,5 @@
 import { invoicePaths } from './swagger.invoices';
+import { postValuationPaths } from './swagger.post-valuation';
 
 export const swaggerSpec = {
   openapi: '3.0.3',
@@ -98,6 +99,7 @@ export const swaggerSpec = {
   ],
   paths: {
     ...invoicePaths,
+    ...postValuationPaths,
     '/api/assets/{id}': {
       get: {
         tags: ['Assets'],

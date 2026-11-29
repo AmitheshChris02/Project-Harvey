@@ -2,11 +2,12 @@ import { randomUUID } from 'node:crypto';
 import type { OutboxMessage } from '@prisma/client';
 import prisma from '../config/prisma';
 
-export async function claimInvoiceJob(): Promise<OutboxMessage | null> {
+/** Claims the next due job of the given types under a lease. */
+export async function claimJob(jobTypes: string[]): Promise<OutboxMessage | null> {
   return prisma.$transaction(async (tx) => {
     const [job] = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM "OutboxMessage"
-      WHERE "jobType" IN ('EXTRACT_INVOICE', 'VERIFY_INVOICE', 'REGISTER_INVOICE') AND (
+      WHERE "jobType" = ANY(${jobTypes}) AND (
         (status = 'PENDING' AND "nextAttemptAt" <= NOW()) OR
         (status = 'PROCESSING' AND "leaseUntil" <= NOW())
       )
@@ -22,3 +23,5 @@ export async function claimInvoiceJob(): Promise<OutboxMessage | null> {
     });
   });
 }
+
+export const claimInvoiceJob = () => claimJob(['EXTRACT_INVOICE', 'VERIFY_INVOICE', 'REGISTER_INVOICE']);

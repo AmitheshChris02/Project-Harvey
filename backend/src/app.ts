@@ -15,6 +15,8 @@ import assetRoutes from './routes/assets.routes';
 import invoiceDetailsRoutes from './routes/invoice-details.routes';
 import citiInvoiceRoutes from './routes/citi-invoices.routes';
 import workflowEventsRoutes from './routes/workflow-events.routes';
+import postValuationRoutes from './routes/post-valuation.routes';
+import citiOperationsRoutes from './routes/citi-operations.routes';
 
 const app = express();
 
@@ -25,10 +27,13 @@ app.use(express.json());
 
 app.use('/api', authRoutes);
 app.use('/api/transactions', transactionRoutes);
+app.use('/api/operations', citiOperationsRoutes);
 app.use('/api/operations', operationsRoutes);
 app.use('/api/governance', governanceRoutes);
 app.use('/api/invoices/submissions', submissionRoutes);
 app.use('/api/invoices/payer', payerRoutes);
+app.use('/api/assets/custodian', citiInvoiceRoutes);
+app.use('/api', postValuationRoutes);
 app.use('/api/assets', assetRoutes);
 app.use('/api/invoices', invoiceDetailsRoutes);
 app.use('/api/invoices/custodian', citiInvoiceRoutes);

@@ -22,10 +22,15 @@ async function main() {
       role: 'OBLIGOR', mspId: 'Org1MSP', participantId: 'tata', registrarIdentity: org1 },
     { name: 'Citi Operations', email: 'citiops@tasr.demo', organization: 'Citibank',
       role: 'CITI_OPERATIONS', mspId: 'Org2MSP', participantId: 'citi', registrarIdentity: org2 },
+    // A distinct Citi user approves payout batches (checker) on the checker ledger identity.
+    { name: 'Citi Operations Checker', email: 'citichecker@tasr.demo', organization: 'Citibank',
+      role: 'CITI_OPERATIONS', mspId: 'Org2MSP', participantId: 'citi', registrarIdentity: org2 },
+    { name: 'HDFC Financing Desk', email: 'hdfc@tasr.demo', organization: 'HDFC Bank',
+      role: 'BANK_FINANCIER', mspId: 'Org2MSP', participantId: 'hdfc', registrarIdentity: org2, financialInstitution: true },
     { name: 'Harvey Operator', email: 'harvey@tasr.demo', organization: 'Harvey',
       role: 'NETWORK_ADMIN', mspId: 'Org1MSP' },
     { name: 'Demo Buyer', email: 'buyer@tasr.demo', organization: 'Demo Buyer',
-      role: 'PUBLIC_INVESTOR', mspId: 'Org1MSP' },
+      role: 'PUBLIC_INVESTOR', mspId: 'Org1MSP', participantId: 'investor', registrarIdentity: org1 },
   ] as const;
 
   await prisma.$transaction(async (tx) => {
@@ -56,6 +61,7 @@ async function main() {
       if ('participantId' in account) {
         const mapping = {
           organizationId: organization.id, registrarIdentity: account.registrarIdentity, admitted: true,
+          financialInstitution: 'financialInstitution' in account && account.financialInstitution === true,
         };
         await tx.ledgerParticipant.upsert({
           where: { channelId_participantId: { channelId, participantId: account.participantId } },
@@ -65,7 +71,7 @@ async function main() {
     }
   }, { timeout: 30_000 });
 
-  console.log('Seeded SteelCo, Tata, Citi, Harvey and test buyer demo accounts.');
+  console.log('Seeded SteelCo, Tata, Citi (maker and checker), HDFC, Harvey and test buyer demo accounts.');
 }
 
 main().catch((error) => {

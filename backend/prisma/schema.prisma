@@ -90,6 +90,7 @@ model Asset {
   holdings                  Holding[]
   scheduledPayments         ScheduledPayment[]
   listings                  MarketplaceListing[]
+  financingRequests         FinancingRequest[]
 
   @@unique([ledgerChannel, claimNamespace, verifiedReference])
   @@index([assetTypeCode, ledgerState])
@@ -384,6 +385,7 @@ model BondValuationTerms {
   projectValueMinor BigInt
   annualCouponBps   Int
   paymentsPerYear   Int             @db.SmallInt
+  collectionAccount String
   valuation         ValuationRecord @relation(fields: [assetId, valuationId], references: [assetId, valuationId])
 
   @@id([assetId, valuationId])
@@ -579,6 +581,9 @@ model PayoutBatch {
   digest     String
   maker      String
   checker    String?
+  // Platform users behind the ledger maker and checker identities (maker-checker on people).
+  makerUserId   String?
+  checkerUserId String?
   status     String           @default("PREPARED")
   ledgerTxId String
   items      PayoutItem[]
@@ -628,4 +633,54 @@ model EventCheckpoint {
   updatedAt   DateTime @updatedAt @db.Timestamptz(3)
 
   @@id([channelId, consumer])
+}
+
+// One financing mandate per asset at a time (partial unique index in the migration).
+model FinancingRequest {
+  id                    String              @id @default(uuid())
+  assetId               String
+  asset                 Asset               @relation(fields: [assetId], references: [assetId])
+  sellerParticipantId   String
+  route                 String // PUBLIC | DIRECT | ALL_INSTITUTIONS
+  status                String              @default("OPEN") // OPEN | SELECTED | LISTED | DECLINED | EXPIRED | FAILED | CLOSED
+  totalUnits            BigInt
+  offeredUnits          BigInt
+  directInstitutionId   String?
+  currency              String
+  expiresAt             DateTime            @db.Timestamptz(3)
+  expectedLedgerVersion String
+  ledgerOfferingId      String              @unique
+  selectedResponseId    String?             @unique
+  operationId           String?
+  idempotencyKey        String              @unique
+  createdBy             String
+  responses             FinancingResponse[] @relation("RequestResponses")
+  createdAt             DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime            @updatedAt @db.Timestamptz(3)
+
+  @@index([route, status, expiresAt])
+}
+
+// One current response per institution and request. A positive response is the bank's
+// signed institutional purchase instruction for the whole position.
+model FinancingResponse {
+  id                       String           @id @default(uuid())
+  requestId                String
+  request                  FinancingRequest @relation("RequestResponses", fields: [requestId], references: [id])
+  institutionParticipantId String
+  decision                 String // ACCEPTED | DECLINED
+  status                   String           @default("CURRENT") // CURRENT | SELECTED | NOT_SELECTED | WITHDRAWN
+  quoteTotalMinor          BigInt?
+  currency                 String?
+  quoteExpiresAt           DateTime?        @db.Timestamptz(3)
+  reasonCode               String?
+  keyId                    String?
+  payload                  Bytes?
+  payloadHash              String?
+  signature                Bytes?
+  createdBy                String
+  createdAt                DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt                DateTime         @updatedAt @db.Timestamptz(3)
+
+  @@unique([requestId, institutionParticipantId])
 }

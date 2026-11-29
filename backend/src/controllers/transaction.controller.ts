@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import prisma from '../config/prisma';
 
 import { Prisma } from '@prisma/client';
+import type { AuthenticatedUser } from '../types';
 
 const transactionDetails = {
   events: { orderBy: { at: 'asc' } },
@@ -51,7 +52,11 @@ export async function getTransaction(req: Request, res: Response, next: NextFunc
       where: { id },
       include: transactionDetails,
     });
-    if (!t) {
+    // Status URLs are scoped to the parties of the operation.
+    const user = (req as Request & { user: AuthenticatedUser }).user;
+    const participants = await prisma.ledgerParticipant.findMany({ where: { organizationId: user.organizationId }, select: { participantId: true } });
+    const parties = new Set([user.organizationId, ...participants.map((p) => p.participantId)]);
+    if (!t || !t.counterparties.some((party) => parties.has(party))) {
       res.status(404).json({ error: 'Transaction not found' });
       return;
     }

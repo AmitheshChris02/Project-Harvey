@@ -14,6 +14,7 @@ export const ParticipantSpec = struct(
   S('registrarIdentity'),
 );
 export const WorkflowSpec = struct(
+  B('requireCouponTerms', true),
   B('requirePayerAcknowledgement'),
   S('custodianOrgId'),
   S('custodianKeyId'),
@@ -80,6 +81,13 @@ export const RecordVerificationSpec = struct(
   S('evidenceHash', true),
   S('reasonCode', true),
 );
+/** model.CouponTerms. Bonds only; invoices omit couponTerms entirely. */
+export const CouponTermsSpec = struct(
+  S('projectValueMinor'),
+  I('annualCouponBps'),
+  I('paymentsPerYear'),
+  S('collectionAccount'),
+);
 export const AnchorValuationSpec = struct(
   ...OP,
   S('valuationId'),
@@ -90,6 +98,7 @@ export const AnchorValuationSpec = struct(
   S('maxUnits'),
   S('unitPriceMinor'),
   S('calculationHash', true),
+  F('couponTerms', { ptr: CouponTermsSpec }, true),
 );
 export const ValuationDecisionSpec = struct(...OP, S('valuationId'), S('decision'), S('reasonCode', true));
 export const OpenOfferingSpec = struct(

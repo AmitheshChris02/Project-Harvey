@@ -56,9 +56,9 @@ router.post('/:id/decision', async (req, res, next) => {
       res, user, asset, participantId: scope.originatorParticipantId, type: 'PAYER_DECISION',
       fn: 'RecordVerification', spec: RecordVerificationSpec, keyId, terms: input,
       request: { operationId, assetId: asset.assetId, gateCode, documentHash: asset.documentHash, ...input },
-      projection: (proofHash, ledgerTxId, recordedAt) => ({
-        attestations: { create: { gateCode, operationId, decision: input.decision, signerKeyId: keyId,
-          proofHash, reasonCode: input.reasonCode, ledgerTxId, recordedAt } },
+      projection: ({ request, keyId: signerKeyId, proofHash, txId, at }) => ({
+        attestations: { create: { gateCode, operationId: request.operationId, decision: request.decision, signerKeyId,
+          proofHash, reasonCode: request.reasonCode, ledgerTxId: txId, recordedAt: at } },
       }),
     });
   } catch (error) { handle(error, res, next); }

@@ -1,16 +1,21 @@
 import 'dotenv/config';
 import { setTimeout as delay } from 'node:timers/promises';
 import prisma from '../config/prisma';
-import { claimInvoiceJob } from '../repositories/outbox.repository';
+import { claimJob } from '../repositories/outbox.repository';
 import { closeGateway } from '../integrations/drunix/gateway';
 import { runExtraction } from './extract';
 import { registerInvoice, verifyInvoice } from './register-invoice';
+import { runSettlement, SETTLEMENT_JOB } from '../services/settlement.service';
+import { servicingHandlers } from '../services/servicing.service';
 
 const handlers = {
   EXTRACT_INVOICE: runExtraction,
   VERIFY_INVOICE: verifyInvoice,
   REGISTER_INVOICE: registerInvoice,
-};
+  // Shared invoice and bond workers: purchase settlement and scheduled-payment servicing.
+  [SETTLEMENT_JOB]: runSettlement,
+  ...servicingHandlers,
+} as Record<string, (job: import('@prisma/client').OutboxMessage) => Promise<void>>;
 
 let stopping = false;
 process.once('SIGINT', () => { stopping = true; });
@@ -20,13 +25,13 @@ async function main() {
   console.log('Invoice workflow worker ready');
   while (!stopping) {
     try {
-      const job = await claimInvoiceJob();
+      const job = await claimJob(Object.keys(handlers));
       if (!job) {
         await delay(1000);
         continue;
       }
       try {
-        await handlers[job.jobType as keyof typeof handlers](job);
+        await handlers[job.jobType](job);
       } catch (error) {
         console.error('Invoice job will be checked again', job.id, error instanceof Error ? error.message : error);
         await prisma.outboxMessage.updateMany({
