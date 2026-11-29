@@ -1,7 +1,12 @@
 import {allAssets,assets,bonds,holdings,listings,requests,offers,transactions,identities} from "./seed";
 import type {Asset,User,Listing,BusinessTransaction} from "../../types";
+import { kycM } from './kyc.mock';
+import { offersM } from './offers.mock';
+import * as orgsM from './orgs.mock';
+export { kycM, offersM, orgsM };
 const wait=(ms=420)=>new Promise(r=>setTimeout(r,ms));
 export const mock={
+ kycM, offersM, orgsM,
  async me(userId:string){await wait();return identities.find(x=>x.user.id===userId)?.user??identities[0].user},
  async assets(params:Record<string,string|number|undefined>={}){await wait();let rows=[...allAssets];if(params.type&&params.type!=="ALL")rows=rows.filter(a=>a.assetType===params.type);if(params.status)rows=rows.filter(a=>a.lifecycleStatus===params.status);if(params.verificationStatus)rows=rows.filter(a=>a.verificationStatus===params.verificationStatus);if(params.pledgeStatus)rows=rows.filter(a=>a.pledgeStatus===params.pledgeStatus);if(params.search)rows=rows.filter(a=>(a.title+a.assetId+a.obligor.name).toLowerCase().includes(String(params.search).toLowerCase()));if(params.minValue)rows=rows.filter(a=>a.faceValue>=Number(params.minValue));if(params.maxValue)rows=rows.filter(a=>a.faceValue<=Number(params.maxValue));return rows},
  async asset(id:string){await wait();const a=allAssets.find(x=>x.assetId===id);if(!a)throw Error("Asset not found");return a},

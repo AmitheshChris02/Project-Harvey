@@ -9,27 +9,26 @@ const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET ?? 'dev-secre
 const JWT_EXPIRY = '8h';
 const DEMO_STARTING_BALANCE_MINOR = 1_000_000_000n; // INR 1 crore in paise.
 
-const ALL_ROLES: AppRole[] = [
-  'ORIGINATOR', 'OBLIGOR', 'BANK_FINANCIER', 'CITI_BUYER',
-  'MUNICIPAL_ISSUER', 'PUBLIC_INVESTOR', 'CITI_OPERATIONS',
-  'REGULATOR_OBSERVER', 'NETWORK_ADMIN', 'VERIFIER',
-];
+type AccountType = 'INDIVIDUAL' | 'ORGANIZATION';
+const accountRole = (accountType: AccountType): AppRole =>
+  accountType === 'INDIVIDUAL' ? 'PUBLIC_INVESTOR' : 'ORIGINATOR';
 
 // POST /api/auth/register
 export async function register(req: Request, res: Response, next: NextFunction) {
   try {
-    const { name, email, password, role, organizationName } = req.body as {
-      name: string; email: string; password: string; role: AppRole; organizationName: string;
+    const { name, email, password, accountType, organizationName } = req.body as {
+      name: string; email: string; password: string; accountType: AccountType; organizationName: string;
     };
 
-    if (!name || !email || !password || !role || !organizationName) {
-      res.status(400).json({ error: 'name, email, password, role and organizationName are required' });
+    if (!name || !email || !password || !accountType || !organizationName) {
+      res.status(400).json({ error: 'name, email, password, accountType and organizationName are required' });
       return;
     }
-    if (!ALL_ROLES.includes(role)) {
-      res.status(400).json({ error: `Invalid role. Must be one of: ${ALL_ROLES.join(', ')}` });
+    if (accountType !== 'INDIVIDUAL' && accountType !== 'ORGANIZATION') {
+      res.status(400).json({ error: 'accountType must be INDIVIDUAL or ORGANIZATION' });
       return;
     }
+    const role = accountRole(accountType);
 
     const existing = await prisma.user.findUnique({ where: { email } });
     if (existing) {
@@ -37,7 +36,7 @@ export async function register(req: Request, res: Response, next: NextFunction) 
       return;
     }
 
-    const mspId = ['CITI_BUYER', 'CITI_OPERATIONS'].includes(role) ? 'CitiMSP' : 'MarketParticipantMSP';
+    const mspId = 'MarketParticipantMSP';
     const passwordHash = await bcrypt.hash(password, 12);
     const { org, user, demoBalance } = await prisma.$transaction(async (tx) => {
       const org = await tx.organization.upsert({
@@ -59,6 +58,7 @@ export async function register(req: Request, res: Response, next: NextFunction) 
           email,
           passwordHash,
           organizationId: org.id,
+          accountType,
           roleAssignments: { create: { roleId: roleRecord.id } },
         },
       });
@@ -83,8 +83,8 @@ export async function register(req: Request, res: Response, next: NextFunction) 
       return { org, user, demoBalance };
     });
 
-    const token = await buildToken(user.id, user.name, user.email, role, org.id, org.name, mspId);
-    res.status(201).json({ token, user: buildUserPayload(user.id, user.name, user.email, role, org.id, org.name, mspId), demoBalance });
+    const token = await buildToken(user.id, user.name, user.email, role, org.id, org.name, org.mspId);
+    res.status(201).json({ token, user: buildUserPayload(user.id, user.name, user.email, role, org.id, org.name, org.mspId), demoBalance });
   } catch (e) { next(e); }
 }
 
@@ -110,11 +110,7 @@ export async function login(req: Request, res: Response, next: NextFunction) {
       return;
     }
 
-    const role = user.roleAssignments[0]?.role.name as AppRole;
-    if (!role) {
-      res.status(403).json({ error: 'No role assigned to this user' });
-      return;
-    }
+    const role = (user.roleAssignments[0]?.role.name as AppRole | undefined) ?? accountRole(user.accountType as AccountType);
 
     const token = await buildToken(user.id, user.name, user.email, role, user.organization.id, user.organization.name, user.organization.mspId);
     res.json({ token, user: buildUserPayload(user.id, user.name, user.email, role, user.organization.id, user.organization.name, user.organization.mspId) });
