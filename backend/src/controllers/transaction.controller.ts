@@ -1,41 +1,42 @@
 import { Request, Response, NextFunction } from 'express';
 import prisma from '../config/prisma';
 
-function ledgerState(workflowState: string): string {
-  if (workflowState === 'COMPLETED') return 'COMMITTED';
-  if (workflowState === 'CANCELLED' || workflowState === 'REJECTED') return 'FAILED';
-  return 'PENDING_COMMIT';
-}
+import { Prisma } from '@prisma/client';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function mapTx(t: any) {
+const transactionDetails = {
+  events: { orderBy: { at: 'asc' } },
+  ledgerTxs: { orderBy: { createdAt: 'desc' }, take: 1 },
+} satisfies Prisma.BusinessTransactionInclude;
+
+function mapTx(transaction: Prisma.BusinessTransactionGetPayload<{ include: typeof transactionDetails }>) {
+  const latestLedgerAttempt = transaction.ledgerTxs[0];
   return {
-    id: t.id as string,
-    reference: t.reference as string,
-    type: t.type as string,
-    assetId: t.assetId as string,
-    amount: t.amount != null ? Number(t.amount.toString()) : null,
-    counterparties: t.counterparties as string[],
-    workflowState: t.workflowState as string,
-    events: ((t.events ?? []) as Array<{ at: Date; actor: string; action: string; note: string | null }>).map((e) => ({
-      at: e.at.toISOString(),
-      actor: e.actor,
-      action: e.action,
-      note: e.note ?? '',
+    id: transaction.id,
+    reference: transaction.reference,
+    type: transaction.type,
+    assetId: transaction.assetId,
+    amountMinor: transaction.amountMinor?.toString() ?? null,
+    currency: transaction.currency,
+    counterparties: transaction.counterparties,
+    workflowState: transaction.workflowState,
+    events: transaction.events.map((event) => ({
+      at: event.at.toISOString(),
+      actor: event.actor,
+      action: event.action,
+      note: event.note ?? '',
     })),
     ledger: {
-      state: ledgerState(t.workflowState as string),
-      transactionId: null as string | null,
+      state: latestLedgerAttempt?.commitStatus ?? latestLedgerAttempt?.submissionStatus ?? null,
+      transactionId: latestLedgerAttempt?.ledgerTransactionId ?? null,
     },
-    settlementSimulated: true,
-    createdAt: (t.createdAt as Date).toISOString(),
+    createdAt: transaction.createdAt.toISOString(),
   };
 }
 
 export async function listTransactions(req: Request, res: Response, next: NextFunction) {
   try {
     const txs = await prisma.businessTransaction.findMany({
-      include: { events: { orderBy: { at: 'asc' } } },
+      include: transactionDetails,
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
@@ -48,7 +49,7 @@ export async function getTransaction(req: Request, res: Response, next: NextFunc
     const id = req.params['id'] as string;
     const t = await prisma.businessTransaction.findUnique({
       where: { id },
-      include: { events: { orderBy: { at: 'asc' } } },
+      include: transactionDetails,
     });
     if (!t) {
       res.status(404).json({ error: 'Transaction not found' });

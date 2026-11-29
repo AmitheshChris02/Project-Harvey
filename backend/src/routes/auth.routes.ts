@@ -1,12 +1,11 @@
 import { Router } from 'express';
-import { register, login, me } from '../controllers/auth.controller';
+import { login, me } from '../controllers/auth.controller';
 import { authenticate } from '../middleware/authentication';
 import prisma from '../config/prisma';
 import type { AuthenticatedUser } from '../types';
 
 const router = Router();
 
-router.post('/auth/register', register);
 router.post('/auth/login', login);
 router.get('/me', authenticate, me);
 router.get('/me/workspaces', authenticate, (req, res) => { res.json({ workspaces: (req as any).user?.allowedWorkspaces ?? [] }); });
@@ -33,21 +32,33 @@ router.get('/notifications', authenticate, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-// Portfolio: bond holdings for the authenticated user's org
 router.get('/portfolio', authenticate, async (req, res, next) => {
   try {
-    const user = (req as any).user as AuthenticatedUser;
-    const holdings = await prisma.bondHolding.findMany({
-      where: { holderId: user.organizationId },
+    const user = (req as typeof req & { user: AuthenticatedUser }).user;
+    const participants = await prisma.ledgerParticipant.findMany({
+      where: { organizationId: user.organizationId, admitted: true },
+      select: { participantId: true, channelId: true },
     });
-    res.json(holdings.map((h) => ({
-      assetId: h.assetId,
-      holderId: h.holderId,
+    const holdings = await prisma.holding.findMany({
+      where: {
+        ownedUnits: { gt: 0n },
+        OR: participants.map(({ participantId, channelId }) => ({
+          holderParticipantId: participantId,
+          asset: { ledgerChannel: channelId },
+        })),
+      },
+    });
+    res.json(holdings.map((holding) => ({
+      assetId: holding.assetId,
+      holderId: holding.holderParticipantId,
       holderName: user.organization,
-      units: h.units,
-      acquiredAt: h.acquiredAt.toISOString(),
+      units: holding.ownedUnits.toString(),
+      lockedUnits: holding.lockedUnits.toString(),
+      updatedAt: holding.updatedAt.toISOString(),
     })));
-  } catch (e) { next(e); }
+  } catch (error) {
+    next(error);
+  }
 });
 
 export default router;
