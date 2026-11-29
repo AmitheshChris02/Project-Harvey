@@ -7,6 +7,7 @@ import { Skeleton } from '../components/ui';
 import FeaturePage from '../pages/FeaturePage';
 import UnauthorizedPage from '../pages/UnauthorizedPage';
 import InvoiceWizard from '../features/invoice/wizard/InvoiceWizard';
+import MyInvoicesPage from '../features/invoice/MyInvoicesPage';
 import IncomingOffers from '../features/offers/IncomingOffers';
 import OfferDetail from '../features/offers/OfferDetail';
 import MarketplacePage from '../features/marketplace/MarketplacePage';
@@ -36,9 +37,13 @@ export default function AppRouter() {
       <Route path="/marketplace/:id" element={<div className="max-w-5xl mx-auto p-6"><InvoiceTokenDetail /></div>} />
       <Route path="/portfolio" element={<div className="max-w-7xl mx-auto p-6"><h1 className="page-title mb-6">Portfolio</h1><PortfolioPage /></div>} /><Route path="/investments" element={<div className="max-w-7xl mx-auto p-6"><h1 className="page-title mb-6">Investments</h1><PortfolioPage /></div>} />
       <Route path="/transactions" element={<div className="max-w-7xl mx-auto p-6"><h1 className="page-title mb-6">Transactions</h1><TransactionsPage /></div>} /><Route path="/notifications" element={<div className="max-w-3xl mx-auto p-6"><h1 className="page-title mb-6">Notifications</h1><NotificationPanel /></div>} />
-      <Route path="/profile" element={<div className="max-w-5xl mx-auto p-6"><h1 className="page-title mb-6">Profile & KYC</h1><ProfilePage /></div>} /><Route path="/org-profile" element={<div className="max-w-5xl mx-auto p-6"><h1 className="page-title mb-6">Organization profile</h1><ProfilePage /></div>} />
+      <Route path="/profile" element={<div className="max-w-5xl mx-auto p-6"><h1 className="page-title mb-6">Profile &amp; KYC</h1><ProfilePage /></div>} /><Route path="/org-profile" element={<div className="max-w-5xl mx-auto p-6"><h1 className="page-title mb-6">Organization profile</h1><ProfilePage /></div>} />
       <Route path="/offers" element={<div className="max-w-5xl mx-auto p-6"><h1 className="page-title mb-6">Direct offers</h1><IncomingOffers /></div>} /><Route path="/offers/:id" element={<div className="max-w-5xl mx-auto p-6"><h1 className="page-title mb-6">Offer details</h1><OfferDetail /></div>} />
-      <Route element={<ProtectedRoute roles={[...originatorRoles]} />}><Route path="/invoices" element={<FeaturePage title="My invoices" kind="invoices" />} /><Route path="/invoices/new" element={<div className="max-w-5xl mx-auto p-6"><h1 className="page-title mb-6">Invoice tokenization</h1><InvoiceWizard /></div>} /><Route path="/invoices/validation" element={<FeaturePage title="Validation tracker" kind="invoices" />} /></Route>
+      <Route element={<ProtectedRoute roles={[...originatorRoles]} />}>
+        <Route path="/invoices" element={<div className="max-w-6xl mx-auto p-6"><h1 className="page-title mb-6">My invoices</h1><MyInvoicesPage /></div>} />
+        <Route path="/invoices/new" element={<div className="max-w-5xl mx-auto p-6"><h1 className="page-title mb-6">Invoice tokenization</h1><InvoiceWizard /></div>} />
+        <Route path="/invoices/validation" element={<div className="max-w-6xl mx-auto p-6"><h1 className="page-title mb-6">Validation tracker</h1><MyInvoicesPage /></div>} />
+      </Route>
       <Route path="/invoices/review" element={<div className="max-w-6xl mx-auto p-6"><h1 className="page-title mb-6">Invoices to review</h1><InvoicesToReview /></div>} /><Route path="/invoices/review/:id" element={<div className="max-w-5xl mx-auto p-6"><InvoiceReviewDetail /></div>} /><Route path="/operations/validation" element={<div className="max-w-6xl mx-auto p-6"><h1 className="page-title mb-6">Validation queue</h1><ValidationQueue /></div>} /><Route path="/operations/:section" element={<FeaturePage title="Operations" kind="transactions" />} /><Route path="/governance" element={<FeaturePage title="Governance" kind="transactions" />} /><Route path="/admin" element={<FeaturePage title="Administration" kind="profile" />} />
     </Route></Route>
     <Route path="/unauthorized" element={<UnauthorizedPage />} /><Route path="*" element={<Navigate to="/" replace />} />

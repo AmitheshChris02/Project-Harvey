@@ -1,12 +1,8 @@
 /**
- * api-client.ts
- *
- * All calls go to the real backend (VITE_USE_MOCK=false).
- * When VITE_USE_MOCK is explicitly "true" the mock layer is used instead.
+ * api-client.ts — wired to the real backend (VITE_USE_MOCK=false).
+ * All endpoint paths match the Express routes in backend/src/app.ts.
  */
-import type { Asset, User, Listing, BusinessTransaction, BondHolding, PurchaseRequest, PurchaseOffer } from '../types';
-import { mock } from './mock';
-import type { DirectOffer } from '../types/offer';
+import type { User, BusinessTransaction } from '../types';
 
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 
@@ -37,235 +33,348 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
     const text = await res.text();
     let msg: string;
-    try { msg = (JSON.parse(text) as any).error ?? text; } catch { msg = text; }
+    try { msg = (JSON.parse(text) as any).error?.message ?? (JSON.parse(text) as any).error ?? text; } catch { msg = text; }
     throw new Error(msg || `API error ${res.status}`);
   }
   return res.json() as Promise<T>;
 }
 
-async function fetchOfferTxId(assetId: string): Promise<string> {
-  const txs = await request<Array<{ id: string; type: string; assetId: string }>>('/transactions');
-  const offer = txs.find((t) => t.assetId === assetId && t.type === 'INVOICE_PURCHASE_OFFER');
-  if (!offer) throw new Error('No pending offer found for this invoice');
-  return offer.id;
-}
+// ── Types matching actual backend responses ──────────────────────────────────
+
+export type BackendAsset = {
+  assetId: string;
+  assetTypeCode: string;
+  originatorParticipantId: string;
+  counterpartyParticipantId: string | null;
+  faceValueMinor: string;
+  currency: string;
+  issueDate: string;
+  maturityDate: string;
+  totalUnits: string | null;
+  ledgerState: string;
+  ledgerVersion: string;
+  ledgerTxId: string | null;
+};
+
+export type InvoiceDetails = {
+  assetId: string;
+  ledgerState: string;
+  ledgerVersion: string;
+  invoiceDetails: Record<string, unknown> | null;
+  valuation: {
+    valuationId: string;
+    amountMinor: string;
+    currency: string;
+    minUnits: string | null;
+    maxUnits: string | null;
+    unitPriceMinor: string | null;
+    decision: string | null;
+  } | null;
+  allowedActions: Array<{ code: string; method: string; href: string }>;
+  attestations: Array<{ gateCode: string; decision: string; recordedAt: string }>;
+};
+
+export type PayerInvoice = {
+  assetId: string;
+  ledgerState: string;
+  ledgerVersion: string;
+  faceValueMinor: string;
+  currency: string;
+  maturityDate: string;
+  originatorParticipantId: string;
+  attestations: Array<{ gateCode: string; decision: string }>;
+};
+
+export type PublicListing = {
+  assetType: string;
+  assetId: string;
+  offeringId: string;
+  sellerParticipantId: string;
+  unitPriceMinor: string | null;
+  currency: string;
+  availableUnits: string;
+  listedUnits: string;
+  faceValueMinor: string;
+  maturityDate: string;
+  closesAt: string;
+};
+
+export type Holding = {
+  assetId: string;
+  assetType: string;
+  ownedUnits: string;
+  lockedUnits: string;
+  freeUnits: string;
+  totalUnits: string | null;
+  currency: string;
+  assetState: string;
+  ledgerVersion: string;
+  maturityDate: string;
+  ledgerTxId: string | null;
+};
+
+export type FinancingRequest = {
+  requestId: string;
+  assetId: string;
+  route: string;
+  status: string;
+  totalUnits: string;
+  offeredUnits: string;
+  expiresAt: string;
+  offeringId: string;
+  selectedResponseId: string | null;
+  operationId: string | null;
+};
+
+export type FinancingResponse = {
+  responseId: string;
+  institutionId: string;
+  decision: string;
+  status: string;
+  quoteTotalMinor: string | null;
+  currency: string | null;
+  expiresAt: string | null;
+  units: string;
+  allowedActions: Array<{ code: string; method: string; href: string }>;
+};
+
+export type Purchase = {
+  purchaseId: string;
+  assetId: string;
+  offeringId: string;
+  buyerId: string;
+  sellerId: string;
+  units: string;
+  totalMinor: string;
+  currency: string;
+  expiresAt: string;
+  status: string;
+  paymentStatus: string;
+  completed: boolean;
+  failureCode: string | null;
+};
+
+export type Submission = {
+  id: string;
+  status: string;
+  revision: number;
+  statusUrl: string;
+  draftFields: Record<string, unknown> | null;
+  reviewIssues: string[];
+  documents: Array<{ id: string; fileName: string; sizeBytes: string }>;
+  assetId: string | null;
+  allowedActions: Array<{ code: string; method: string; href: string }>;
+};
+
+export type BondSubmission = {
+  submissionId: string;
+  assetId: string;
+  operationId: string;
+  status: string;
+  statusUrl: string;
+};
+
+// ── API surface ───────────────────────────────────────────────────────────────
 
 export const api = {
-  // Demo data: direct-offer, KYC, and directory endpoints are mock-backed until deployed.
-  createDirectOffer: (invoiceAssetId: string, originatorOrgId: string, receiverOrgId: string, initialRound: Parameters<typeof mock.offersM.createOffer>[3]) => USE_MOCK ? mock.offersM.createOffer(invoiceAssetId, originatorOrgId, receiverOrgId, initialRound) : request<DirectOffer>('/offers', { method: 'POST', body: JSON.stringify({ invoiceAssetId, originatorOrgId, receiverOrgId, initialRound }) }),
-  getIncomingOffers: (orgId: string) => USE_MOCK ? mock.offersM.getOffersForOrg(orgId) : request<DirectOffer[]>(`/offers/incoming?orgId=${orgId}`),
-  getOutgoingOffers: (orgId: string) => USE_MOCK ? mock.offersM.getOffersForOrg(orgId) : request<DirectOffer[]>(`/offers/outgoing?orgId=${orgId}`),
-  getOfferDetail: (id: string) => USE_MOCK ? mock.offersM.getOffer(id) : request<DirectOffer>(`/offers/${id}`),
-  acceptDirectOffer: (id: string, round: number) => USE_MOCK ? mock.offersM.acceptOffer(id, round) : request<DirectOffer>(`/offers/${id}/accept`, { method: 'POST', body: JSON.stringify({ round }) }),
-  rejectDirectOffer: (id: string, round: number, reason?: string) => USE_MOCK ? mock.offersM.rejectOffer(id, round, reason) : request<DirectOffer>(`/offers/${id}/reject`, { method: 'POST', body: JSON.stringify({ round, reason }) }),
-  proposeCounter: (id: string, party: 'ORIGINATOR' | 'RECEIVER', round: { units: number; unitPrice: number; note?: string }) => USE_MOCK ? mock.offersM.proposeCounter(id, party, round) : request<DirectOffer>(`/offers/${id}/counter`, { method: 'POST', body: JSON.stringify({ party, ...round }) }),
-  // KYC is intentionally local until the onboarding service is deployed.
-  getKycStatus: (id: string) => mock.kycM.getKycStatus(id),
-  submitKyc: (id: string, data: Parameters<typeof mock.kycM.submitKyc>[1]) => mock.kycM.submitKyc(id, data),
-  searchOrgs: (query: string) => USE_MOCK ? mock.orgsM.searchOrgs(query) : request(`/orgs/search?q=${encodeURIComponent(query)}`),
-  me: (_id: string) =>
-    USE_MOCK ? mock.me(_id) : request<User>('/me'),
-
-  assets: (p: Record<string, string | number | undefined> = {}) =>
-    USE_MOCK
-      ? mock.assets(p)
-      : request<Asset[]>(
-          '/assets?' +
-            new URLSearchParams(
-              Object.entries(p)
-                .filter(([, v]) => v !== undefined)
-                .map(([k, v]) => [k, String(v)]),
-            ),
-        ),
-
-  asset: (id: string) =>
-    USE_MOCK ? mock.asset(id) : request<Asset>(`/assets/${id}`),
-
-  history: (id: string) =>
-    USE_MOCK ? mock.history(id) : request<unknown[]>(`/assets/${id}/history`),
-
-  // ── Invoice lifecycle ───────────────────────────────────────────────────
-
-  createInvoice: (d: Partial<Asset>) =>
-    USE_MOCK
-      ? mock.createInvoice(d)
-      : request<Asset>('/invoices', { method: 'POST', body: JSON.stringify(d) }),
-
-  acknowledge: (id: string) =>
-    USE_MOCK
-      ? mock.acknowledge(id)
-      : request<Asset>(`/invoices/${id}/acknowledge`, { method: 'POST' }),
-
-  dispute: (id: string, reason: string) =>
-    USE_MOCK
-      ? mock.dispute(id, reason)
-      : request<Asset>(`/invoices/${id}/dispute`, {
-          method: 'POST',
-          body: JSON.stringify({ disputeReason: reason }),
-        }),
-
-  verifyInvoice: (id: string, outcome: 'VERIFIED' | 'REJECTED', reason?: string) =>
-    USE_MOCK
-      ? mock.acknowledge(id) // mock has no separate verify — acknowledge is closest
-      : request<Asset>(`/invoices/${id}/verify`, {
-          method: 'POST',
-          body: JSON.stringify({ outcome, reason }),
-        }),
-
-  requestPurchase: (id: string) =>
-    USE_MOCK
-      ? mock.requestPurchase(id)
-      : request<Asset>(`/invoices/${id}/request-purchase`, {
-          method: 'POST',
-          body: JSON.stringify({}),
-        }),
-
-  makeOffer: (assetId: string, amount: number) =>
-    USE_MOCK
-      ? mock.makeOffer(assetId, amount)
-      : request<{ businessTransactionId: string }>(`/invoices/${assetId}/offer`, {
-          method: 'POST',
-          body: JSON.stringify({ amount }),
-        }),
-
-  acceptOffer: async (assetId: string) => {
-    if (USE_MOCK) return mock.acceptOffer(assetId);
-    const businessTransactionId = await fetchOfferTxId(assetId);
-    return request<Asset>(`/invoices/${assetId}/accept-offer`, {
-      method: 'POST',
-      body: JSON.stringify({ businessTransactionId }),
-    });
-  },
-
-  // Pledge is not yet backed by a backend route — show friendly error in live mode
-  pledge: (id: string, data: { lender: string; reference: string; amount: number }) =>
-    USE_MOCK
-      ? mock.pledge(id, data)
-      : Promise.reject(new Error('Pledge via API is not yet enabled in this environment.')),
-
-  releasePledge: (id: string) =>
-    USE_MOCK
-      ? mock.releasePledge(id)
-      : Promise.reject(new Error('Release pledge via API is not yet enabled in this environment.')),
-
-  // ── Purchase requests & offers ──────────────────────────────────────────
-
-  purchaseRequests: () =>
-    USE_MOCK
-      ? mock.purchaseRequests()
-      : request<BusinessTransaction[]>('/transactions').then((txs) =>
-          txs
-            .filter(
-              (t) =>
-                t.type === 'INVOICE_PURCHASE_REQUEST' ||
-                t.type === 'INVOICE_PURCHASE_OFFER',
-            )
-            .map(
-              (t) =>
-                ({
-                  id: t.id,
-                  assetId: t.assetId,
-                  requestedAt: (t as any).createdAt ?? new Date().toISOString(),
-                  status:
-                    t.workflowState === 'COMPLETED' && t.type === 'INVOICE_PURCHASE_OFFER'
-                      ? 'Offered'
-                      : 'Under review',
-                  originator: t.counterparties[0] ?? '',
-                  acknowledgementStatus: 'PENDING',
-                } as PurchaseRequest),
-            ),
-        ),
-
-  offers: () =>
-    USE_MOCK
-      ? mock.offers()
-      : request<BusinessTransaction[]>('/transactions').then((txs) =>
-          txs
-            .filter((t) => t.type === 'INVOICE_PURCHASE_OFFER')
-            .map(
-              (t) =>
-                ({
-                  offerId: t.id,
-                  requestId: t.id,
-                  assetId: t.assetId,
-                  offeredAmount: t.amount ?? 0,
-                  discountAmount: 0,
-                  discountPercent: 0,
-                  expiresAt: new Date(Date.now() + 86400000 * 3).toISOString(),
-                  status: 'PENDING' as const,
-                } as PurchaseOffer),
-            ),
-        ),
-
-  // ── Bond + marketplace ──────────────────────────────────────────────────
-
-  holdings: () =>
-    USE_MOCK ? mock.holdings() : request<BondHolding[]>('/portfolio'),
-
-  listings: () =>
-    USE_MOCK
-      ? mock.listings()
-      : request<{ items?: Array<Record<string, unknown>> } | Array<Record<string, unknown>>>('/marketplace/listings').then((res) => {
-          // Backend returns a pagination wrapper { items, total, limit, offset }
-          const ls = Array.isArray(res) ? res : ((res as any).items ?? []);
-          return ls
-            .filter((l: any) => l.status === 'ACTIVE')
-            .map(
-              (l: any) =>
-                ({
-                  listingId: l.id,
-                  assetId: l.assetId,
-                  sellerId: l.sellerId,
-                  sellerName: l.sellerId,
-                  units: l.remainingQuantity,
-                  unitPrice: Number(l.price),
-                  status: 'OPEN' as const,
-                  createdAt: l.createdAt,
-                } as Listing),
-            );
-        }),
-
-  createListing: (d: Omit<Listing, 'listingId' | 'status' | 'createdAt'>) =>
-    USE_MOCK
-      ? mock.createListing(d)
-      : request<Listing>('/marketplace/listings', {
-          method: 'POST',
-          body: JSON.stringify({
-            assetId: d.assetId,
-            quantity: d.units,
-            price: d.unitPrice,
-            currency: 'INR',
-          }),
-        }),
-
-  cancelListing: (id: string) =>
-    USE_MOCK
-      ? mock.cancelListing(id)
-      : request(`/marketplace/listings/${id}/cancel`, { method: 'POST' }),
-
-  buyUnits: (assetId: string, units: number, user: User, listingId?: string) =>
-    USE_MOCK
-      ? mock.buyUnits(assetId, units, user, listingId)
-      : request<BusinessTransaction>(
-          `/marketplace/listings/${listingId ?? assetId}/orders`,
-          { method: 'POST', body: JSON.stringify({ quantity: units }) },
-        ),
-
-  // ── Transactions ─────────────────────────────────────────────────────────
-
-  transactions: () =>
-    USE_MOCK ? mock.transactions() : request<BusinessTransaction[]>('/transactions'),
-
-  transaction: (id: string) =>
-    USE_MOCK ? mock.transaction(id) : request<BusinessTransaction>(`/transactions/${id}`),
-
-  portfolio: (_u: User) =>
-    USE_MOCK ? mock.portfolio(_u) : request<BondHolding[]>('/portfolio'),
+  // ── Auth ──────────────────────────────────────────────────────────────────
+  me: () => request<User>('/me'),
 
   notifications: () =>
-    USE_MOCK
-      ? mock.notifications()
-      : request<Array<{ id: string; title: string; body: string; time: string; unread: boolean }>>(
-          '/notifications',
-        ),
+    request<Array<{ id: string; title: string; body: string; time: string; unread: boolean }>>('/notifications'),
+
+  // ── Asset read (single) ───────────────────────────────────────────────────
+  asset: (id: string) => request<BackendAsset>(`/assets/${id}`),
+
+  // ── Invoice submission lifecycle ──────────────────────────────────────────
+  listSubmissions: () => request<{ items: Submission[] }>('/invoices/submissions'),
+
+  getSubmission: (id: string) => request<Submission>(`/invoices/submissions/${id}`),
+
+  uploadInvoice: (formData: FormData) => {
+    const token = tokenProvider();
+    const headers = new Headers();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    headers.set('Idempotency-Key', ikey());
+    return fetch(`${BASE}/api/invoices/submissions`, { method: 'POST', headers, body: formData })
+      .then(async (res) => {
+        const contentType = res.headers.get('content-type') ?? '';
+        if (!contentType.includes('application/json')) {
+          throw new Error('Backend returned an unexpected response — make sure the server is running.');
+        }
+        const json = await res.json();
+        if (!res.ok) throw new Error(json?.error?.message ?? json?.error ?? `Upload failed (${res.status})`);
+        // Normalise: backend returns { submissionId } but internal code expects { id }
+        return { ...json, id: json.id ?? json.submissionId } as Submission;
+      });
+  },
+
+  editDraft: (id: string, expectedRevision: number, fields: Record<string, unknown>) =>
+    request<Submission>(`/invoices/submissions/${id}/draft`, {
+      method: 'PATCH',
+      body: JSON.stringify({ expectedRevision, fields }),
+    }),
+
+  verifySubmission: (id: string, expectedRevision: number) =>
+    request<{ operationId: string; submissionId: string; status: string }>(`/invoices/submissions/${id}/verify`, {
+      method: 'POST',
+      body: JSON.stringify({ expectedRevision }),
+    }),
+
+  challengeSubmission: (id: string, keyId: string, expectedRevision: number) =>
+    request<{ challengeId: string; keyId: string; domain: string; payloadBase64: string }>(`/invoices/submissions/${id}/challenges`, {
+      method: 'POST',
+      body: JSON.stringify({ keyId, expectedRevision }),
+    }),
+
+  attestSubmission: (id: string, challengeId: string, keyId: string, demo = true) =>
+    request<{ submissionId: string; operationId: string; status: string }>(`/invoices/submissions/${id}/attest`, {
+      method: 'POST',
+      body: JSON.stringify({ challengeId, keyId, demo }),
+    }),
+
+  // ── Invoice details (registered asset) ───────────────────────────────────
+  invoiceDetails: (id: string) => request<InvoiceDetails>(`/invoices/${id}/details`),
+
+  // ── Payer (OBLIGOR) ───────────────────────────────────────────────────────
+  payerInvoices: () => request<{ items: PayerInvoice[] }>('/invoices/payer'),
+
+  payerDecision: (id: string, decision: 'ACKNOWLEDGED' | 'DISPUTED', expectedLedgerVersion: string, reasonCode?: string) =>
+    request<BackendAsset>(`/invoices/payer/${id}/decision`, {
+      method: 'POST',
+      body: JSON.stringify({ decision, expectedLedgerVersion, ...(reasonCode ? { reasonCode } : {}) }),
+    }),
+
+  // ── Citi custodian (CITI_OPERATIONS) ─────────────────────────────────────
+  citiVerify: (id: string, expectedLedgerVersion: string, answers: Record<string, boolean>, reasonCode?: string) =>
+    request<BackendAsset>(`/assets/custodian/${id}/verification`, {
+      method: 'POST',
+      body: JSON.stringify({ expectedLedgerVersion, answers, ...(reasonCode ? { reasonCode } : {}) }),
+    }),
+
+  citiValuate: (id: string, body: Record<string, unknown>) =>
+    request<BackendAsset>(`/assets/custodian/${id}/valuation`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  // ── Valuation decision (ORIGINATOR / MUNICIPAL_ISSUER) ───────────────────
+  valuationDecision: (assetId: string, valuationId: string, expectedLedgerVersion: string, decision: 'ACCEPTED' | 'REJECTED', reasonCode?: string) =>
+    request<BackendAsset>(`/assets/${assetId}/valuation-decisions`, {
+      method: 'POST',
+      body: JSON.stringify({ valuationId, expectedLedgerVersion, decision, ...(reasonCode ? { reasonCode } : {}) }),
+    }),
+
+  // ── Financing requests (post-valuation) ───────────────────────────────────
+  createFinancingRequest: (assetId: string, body: Record<string, unknown>) =>
+    request<FinancingRequest>(`/assets/${assetId}/financing-requests`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  listFinancingRequests: (scope: 'direct' | 'all-institutions') =>
+    request<{ items: FinancingRequest[] }>(`/financing-requests?scope=${scope}`),
+
+  respondToFinancingRequest: (requestId: string, body: Record<string, unknown>) =>
+    request<FinancingResponse>(`/financing-requests/${requestId}/responses`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  listFinancingResponses: (requestId: string) =>
+    request<{ requestId: string; status: string; items: FinancingResponse[] }>(`/financing-requests/${requestId}/responses`),
+
+  selectFinancingResponse: (requestId: string, responseId: string) =>
+    request<FinancingRequest>(`/financing-requests/${requestId}/selection`, {
+      method: 'POST',
+      body: JSON.stringify({ responseId, consent: true }),
+    }),
+
+  // ── Public marketplace ────────────────────────────────────────────────────
+  listings: (assetType?: 'INVOICE' | 'BOND', cursor?: string, limit = 25) => {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (assetType) params.set('assetType', assetType);
+    if (cursor) params.set('cursor', cursor);
+    return request<{ items: PublicListing[]; nextCursor: string | null }>(`/marketplace/listings?${params}`);
+  },
+
+  // ── Purchases ─────────────────────────────────────────────────────────────
+  buyUnits: (offeringId: string, units: string) =>
+    request<{ purchaseId: string; status: string; statusUrl: string }>(`/offerings/${offeringId}/purchases`, {
+      method: 'POST',
+      body: JSON.stringify({ units }),
+    }),
+
+  getPurchase: (purchaseId: string) => request<Purchase>(`/purchases/${purchaseId}`),
+
+  // ── Holdings & orders ─────────────────────────────────────────────────────
+  myHoldings: () => request<{ items: Holding[] }>('/me/holdings'),
+
+  myOrders: () =>
+    request<{ sellOrders: unknown[]; trades: unknown[] }>('/me/orders'),
+
+  sellHolding: (assetId: string, body: Record<string, unknown>) =>
+    request<unknown>(`/me/holdings/${assetId}/sell-orders`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  // ── Payment schedule ──────────────────────────────────────────────────────
+  assignPaymentSchedule: (assetId: string, collectionAccount?: string) =>
+    request<unknown>(`/assets/${assetId}/payment-schedule`, {
+      method: 'POST',
+      body: JSON.stringify(collectionAccount ? { collectionAccount } : {}),
+    }),
+
+  assetPayments: (assetId: string) =>
+    request<{ assetId: string; assetState: string; items: unknown[] }>(`/assets/${assetId}/payments`),
+
+  // ── Bond issuance ─────────────────────────────────────────────────────────
+  issueBond: (body: Record<string, unknown>) =>
+    request<BondSubmission>('/bonds/submissions', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  getBondSubmission: (id: string) => request<{ status: string; assetId: string | null }>(`/bonds/submissions/${id}`),
+
+  // ── Transactions ──────────────────────────────────────────────────────────
+  transactions: () => request<BusinessTransaction[]>('/transactions'),
+
+  transaction: (id: string) => request<BusinessTransaction>(`/transactions/${id}`),
+
+  // ── Citi Operations desk ──────────────────────────────────────────────────
+  verificationQueue: () =>
+    request<{ items: Array<{ assetId: string; assetTypeCode: string; ledgerState: string; ledgerVersion: string; faceValueMinor: string; currency: string; originatorParticipantId: string }> }>('/operations/verification'),
+
+  citiCollections: (status?: string, cursor?: string) => {
+    const params = new URLSearchParams({ limit: '25' });
+    if (status) params.set('status', status);
+    if (cursor) params.set('cursor', cursor);
+    return request<{ items: unknown[]; nextCursor: string | null }>(`/operations/collections?${params}`);
+  },
+
+  confirmReceipt: (assetId: string, paymentId: string, receiptReference: string) =>
+    request<unknown>(`/operations/collections/${assetId}/${paymentId}/receipts`, {
+      method: 'POST',
+      body: JSON.stringify({ receiptReference }),
+    }),
+
+  citiPayoutBatches: (status?: string) => {
+    const params = new URLSearchParams({ limit: '25' });
+    if (status) params.set('status', status);
+    return request<{ items: unknown[]; nextCursor: string | null }>(`/operations/payout-batches?${params}`);
+  },
+
+  approvePayoutBatch: (assetId: string, paymentId: string, digest: string) =>
+    request<unknown>(`/operations/payout-batches/${assetId}/${paymentId}/approval`, {
+      method: 'POST',
+      body: JSON.stringify({ digest }),
+    }),
+
+  // ── Governance ────────────────────────────────────────────────────────────
+  governanceStatus: () => request<unknown>('/governance/status'),
 };
+
+// Legacy aliases kept so existing components that import these names don't break
+export const { transactions, transaction } = api;

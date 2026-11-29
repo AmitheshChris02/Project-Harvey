@@ -87,7 +87,7 @@ export default function Sidebar({ navItems }: SidebarProps) {
     return (
       <aside
         className={[
-          'sidebar flex flex-col bg-white border-r border-slate-200 h-screen sticky top-0 overflow-y-auto no-scrollbar transition-all duration-200',
+          'sidebar flex flex-col bg-paper border-r border-rule h-screen sticky top-0 overflow-y-auto no-scrollbar transition-all duration-200',
           collapsed ? 'sidebar--collapsed' : 'sidebar--expanded',
           'shrink-0',
         ].join(' ')}
@@ -96,16 +96,16 @@ export default function Sidebar({ navItems }: SidebarProps) {
         {/* Logo / wordmark area */}
         <div
           className={[
-            'flex items-center border-b border-slate-100 shrink-0',
+            'flex items-center border-b border-rule shrink-0',
             collapsed ? 'h-16 justify-center px-0' : 'h-16 px-5 gap-3',
           ].join(' ')}
         >
-          <div className="w-8 h-8 rounded-lg bg-[#0F2A4A] flex items-center justify-center shrink-0">
-            <span className="text-white text-xs font-bold tracking-tight">TA</span>
+          <div className="w-8 h-8 rounded-[2px] bg-passbook flex items-center justify-center shrink-0">
+            <span className="text-white text-[13px] font-semibold tracking-tight">H</span>
           </div>
           {!collapsed && (
-            <span className="text-[#0F2A4A] font-bold text-sm leading-tight">
-              Trusted Asset Rail
+            <span className="text-ink font-semibold text-[15px] leading-tight tracking-tight">
+              Harvey
             </span>
           )}
         </div>
@@ -118,11 +118,11 @@ export default function Sidebar({ navItems }: SidebarProps) {
         </nav>
 
         {/* Collapse toggle */}
-        <div className="shrink-0 border-t border-slate-100 p-3">
+        <div className="shrink-0 border-t border-rule p-3">
           <button
             onClick={toggleCollapsed}
             className={[
-              'nav-link w-full text-slate-500 hover:text-[#0F2A4A]',
+              'nav-link w-full text-slate-500 hover:text-ink',
               collapsed ? 'justify-center' : '',
             ].join(' ')}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
@@ -148,7 +148,7 @@ export default function Sidebar({ navItems }: SidebarProps) {
       {/* Menu toggle button — rendered inline; parent (Header/Shell) can position it */}
       <button
         onClick={() => setMobileOpen(true)}
-        className="fixed top-4 left-4 z-40 p-2 rounded-lg bg-white border border-slate-200 shadow-sm text-[#0F2A4A] hover:bg-slate-50"
+        className="fixed top-4 left-4 z-40 p-2 rounded-[2px] bg-paper border border-rule text-ink hover:bg-slate-100"
         aria-label="Open navigation menu"
         aria-expanded={mobileOpen}
         aria-controls="mobile-sidebar"
@@ -170,7 +170,7 @@ export default function Sidebar({ navItems }: SidebarProps) {
         ref={drawerRef}
         id="mobile-sidebar"
         className={[
-          'fixed top-0 left-0 z-50 h-full w-72 bg-white shadow-xl flex flex-col',
+          'fixed top-0 left-0 z-50 h-full w-72 bg-paper border-r border-rule flex flex-col',
           'transform transition-transform duration-300 ease-in-out',
           mobileOpen ? 'translate-x-0' : '-translate-x-full',
         ].join(' ')}
@@ -178,16 +178,16 @@ export default function Sidebar({ navItems }: SidebarProps) {
         aria-hidden={!mobileOpen}
       >
         {/* Drawer header */}
-        <div className="flex items-center justify-between h-16 px-5 border-b border-slate-100 shrink-0">
+        <div className="flex items-center justify-between h-16 px-5 border-b border-rule shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-[#0F2A4A] flex items-center justify-center shrink-0">
-              <span className="text-white text-xs font-bold tracking-tight">TA</span>
+            <div className="w-8 h-8 rounded-[2px] bg-passbook flex items-center justify-center shrink-0">
+              <span className="text-white text-[13px] font-semibold tracking-tight">H</span>
             </div>
-            <span className="text-[#0F2A4A] font-bold text-sm">Trusted Asset Rail</span>
+            <span className="text-ink font-semibold text-[15px] tracking-tight">Harvey</span>
           </div>
           <button
             onClick={() => setMobileOpen(false)}
-            className="p-1.5 rounded-md text-slate-500 hover:bg-slate-100 hover:text-[#0F2A4A]"
+            className="p-1.5 rounded-[2px] text-slate-500 hover:bg-slate-100 hover:text-ink"
             aria-label="Close navigation menu"
           >
             <X size={18} aria-hidden="true" />
@@ -239,7 +239,7 @@ function DesktopNavLink({
           <span
             className={[
               'shrink-0 flex items-center justify-center',
-              isActive ? 'text-[#0F2A4A]' : 'text-slate-500',
+              isActive ? 'text-ink' : 'text-slate-500',
             ].join(' ')}
             aria-hidden="true"
           >
@@ -250,7 +250,7 @@ function DesktopNavLink({
             <span
               className={[
                 'truncate text-[13px]',
-                isActive ? 'font-bold text-[#0F2A4A]' : 'font-medium text-slate-600',
+                isActive ? 'font-bold text-ink' : 'font-medium text-slate-600',
               ].join(' ')}
             >
               {item.label}
@@ -285,7 +285,7 @@ function MobileNavLink({
           <span
             className={[
               'shrink-0 flex items-center justify-center',
-              isActive ? 'text-[#0F2A4A]' : 'text-slate-500',
+              isActive ? 'text-ink' : 'text-slate-500',
             ].join(' ')}
             aria-hidden="true"
           >
@@ -294,7 +294,7 @@ function MobileNavLink({
           <span
             className={[
               'truncate text-[13px]',
-              isActive ? 'font-bold text-[#0F2A4A]' : 'font-medium text-slate-600',
+              isActive ? 'font-bold text-ink' : 'font-medium text-slate-600',
             ].join(' ')}
           >
             {item.label}

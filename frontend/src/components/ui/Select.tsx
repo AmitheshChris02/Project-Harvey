@@ -21,7 +21,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
         {label && (
           <label
             htmlFor={id}
-            className="text-xs font-semibold text-slate-600 select-none"
+            className="text-[11.5px] font-medium text-slate-500 select-none"
           >
             {label}
           </label>
@@ -33,12 +33,12 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
           aria-invalid={!!error}
           aria-describedby={error ? `${id}-error` : undefined}
           className={[
-            "w-full rounded-lg border bg-white px-3 py-2.5 text-sm text-slate-800",
+            "w-full rounded-[2px] border bg-white px-3 py-2.5 text-sm text-ink",
             "outline-none transition appearance-none cursor-pointer",
-            "focus:ring-2 focus:ring-teal-500 focus:ring-offset-0 focus:border-teal-500",
+            "focus:ring-2 focus:ring-passbook/20 focus:border-passbook",
             error
-              ? "border-red-400 focus:ring-red-400 focus:border-red-400"
-              : "border-slate-300 hover:border-slate-400",
+              ? "border-margin focus:ring-margin/20 focus:border-margin"
+              : "border-rule-strong hover:border-slate-400",
             className,
           ]
             .filter(Boolean)
@@ -53,7 +53,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
         </select>
 
         {error && (
-          <p id={`${id}-error`} role="alert" className="text-xs text-red-600">
+          <p id={`${id}-error`} role="alert" className="text-xs text-margin">
             {error}
           </p>
         )}

@@ -84,11 +84,20 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const loginWithCredentials = useCallback(
     async (email: string, password: string): Promise<User> => {
-      const res = await fetch(`${API}/api/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
-      });
+      let res: Response;
+      try {
+        res = await fetch(`${API}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password }),
+        });
+      } catch {
+        throw new Error('Cannot reach the backend. Make sure the server is running on port 3001.');
+      }
+      const contentType = res.headers.get('content-type') ?? '';
+      if (!contentType.includes('application/json')) {
+        throw new Error('The backend returned an unexpected response. Check that the server is running correctly.');
+      }
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? 'Login failed');
       persist(data.token, data.user as User);
@@ -99,11 +108,20 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const register = useCallback(
     async (form: RegisterData): Promise<User> => {
-      const res = await fetch(`${API}/api/auth/register`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
-      });
+      let res: Response;
+      try {
+        res = await fetch(`${API}/api/auth/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(form),
+        });
+      } catch {
+        throw new Error('Cannot reach the backend. Make sure the server is running on port 3001.');
+      }
+      const contentType = res.headers.get('content-type') ?? '';
+      if (!contentType.includes('application/json')) {
+        throw new Error('The backend returned an unexpected response. Check that the server is running correctly.');
+      }
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? 'Registration failed');
       persist(data.token, data.user as User);

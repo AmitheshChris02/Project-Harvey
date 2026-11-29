@@ -181,7 +181,7 @@ router.get('/marketplace/listings', authenticate, authorize('marketplace:read'),
 
 // ------------------------------------------------------------------ bank inbox, shared board, responses and selection
 
-router.get('/financing-requests', authenticate, authorize('financing:respond'), async (req, res, next) => {
+router.get('/financing-requests', authenticate, authorize('financing:respond', 'financing:request'), async (req, res, next) => {
   try {
     const { scope } = z.object({ scope: z.enum(['direct', 'all-institutions']) }).parse(req.query);
     res.json(await listForInstitution(actor(req), scope));
@@ -193,19 +193,19 @@ const responseInput = z.discriminatedUnion('decision', [
   z.object({ decision: z.literal('DECLINED'), reasonCode: ruleCode.optional() }).strict(),
 ]);
 
-router.post<{ id: string }>('/financing-requests/:id/responses', authenticate, authorize('financing:respond'), async (req, res, next) => {
+router.post<{ id: string }>('/financing-requests/:id/responses', authenticate, authorize('financing:respond', 'financing:request'), async (req, res, next) => {
   try {
     res.status(201).json(await respond(actor(req), req.params.id, responseInput.parse(req.body)));
   } catch (error) { handle(error, res, next); }
 });
 
-router.get<{ id: string }>('/financing-requests/:id/responses', authenticate, authorize('financing:request'), async (req, res, next) => {
+router.get<{ id: string }>('/financing-requests/:id/responses', authenticate, authorize('financing:request', 'financing:respond'), async (req, res, next) => {
   try {
     res.json(await listResponses(actor(req), req.params.id));
   } catch (error) { handle(error, res, next); }
 });
 
-router.post<{ id: string }>('/financing-requests/:id/selection', authenticate, authorize('financing:request'), async (req, res, next) => {
+router.post<{ id: string }>('/financing-requests/:id/selection', authenticate, authorize('financing:request', 'financing:respond'), async (req, res, next) => {
   try {
     const { responseId } = z.object({ responseId: z.string().uuid(), consent: z.literal(true) }).strict().parse(req.body);
     const result = await select(actor(req), req.params.id, responseId);

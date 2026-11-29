@@ -86,14 +86,14 @@ function Breadcrumb() {
               </span>
             )}
             {isLast ? (
-              <span className="font-semibold text-[#0F2A4A]" aria-current="page">
+              <span className="font-semibold text-ink" aria-current="page">
                 {crumb.label}
               </span>
             ) : (
               <button
                 type="button"
                 onClick={() => nav(crumb.href)}
-                className="hover:text-[#0F2A4A] transition-colors"
+                className="hover:text-ink transition-colors"
               >
                 {crumb.label}
               </button>
@@ -188,13 +188,13 @@ function UserMenu() {
       >
         {/* Avatar circle with initials */}
         <div
-          className="w-8 h-8 rounded-full bg-[#e6eef7] text-[#0F2A4A] text-xs font-bold flex items-center justify-center select-none"
+          className="w-8 h-8 rounded-full bg-passbook-pale text-passbook text-xs font-semibold flex items-center justify-center select-none"
           aria-hidden="true"
         >
           {userInitials}
         </div>
         <div className="hidden md:block text-left">
-          <div className="text-xs font-semibold text-[#0F2A4A]">{user.name}</div>
+          <div className="text-xs font-semibold text-ink">{user.name}</div>
           <div className="text-[10px] text-slate-500">{user.organization}</div>
         </div>
         <ChevronDown size={13} className="text-slate-500" aria-hidden="true" />
@@ -202,13 +202,13 @@ function UserMenu() {
 
       {open && (
         <div
-          className="absolute right-0 top-12 w-56 card p-2 z-30 shadow-lg"
+          className="absolute right-0 top-12 w-56 card p-2 z-30 shadow-none"
           role="menu"
           aria-label="User actions"
         >
           {/* Identity summary */}
           <div className="p-2 border-b border-slate-100 mb-1">
-            <div className="text-xs font-semibold text-[#0F2A4A]">{user.organization}</div>
+            <div className="text-xs font-semibold text-ink">{user.organization}</div>
             <div className="text-[10px] text-slate-500">
               {user.role.replaceAll('_', ' ')}
             </div>
@@ -218,7 +218,7 @@ function UserMenu() {
           <button
             type="button"
             role="menuitem"
-            className="w-full text-left text-xs p-2 text-red-600 hover:bg-red-50 rounded flex items-center gap-2"
+            className="w-full text-left text-xs p-2 text-margin hover:bg-margin-pale rounded-[2px] flex items-center gap-2"
             onClick={handleLogout}
           >
             <LogOut size={13} aria-hidden="true" />
@@ -244,7 +244,7 @@ function UserMenu() {
 export default function Header() {
   return (
     <header
-      className="h-[68px] bg-white border-b border-slate-200 sticky top-0 z-20 px-4 md:px-7 flex items-center justify-between gap-4"
+      className="h-[68px] bg-paper border-b border-rule sticky top-0 z-20 px-4 md:px-7 flex items-center justify-between gap-4"
       role="banner"
     >
       {/* Left: breadcrumb + global search */}

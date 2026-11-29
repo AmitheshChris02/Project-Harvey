@@ -7,7 +7,7 @@ export const ROLE_PERMISSIONS: Record<AppRole, string[]> = {
     'transactions:read', 'valuations:decide', 'financing:request',
   ],
   OBLIGOR: [
-    'overview', 'explore', 'requests', 'transactions', 'documents',
+    'overview', 'explore', 'requests', 'portfolio', 'transactions', 'documents',
     'assets:read', 'invoices:acknowledge', 'invoices:dispute', 'transactions:read',
   ],
   BANK_FINANCIER: [
@@ -29,11 +29,13 @@ export const ROLE_PERMISSIONS: Record<AppRole, string[]> = {
     'marketplace:list', 'marketplace:cancel', 'transactions:read',
   ],
   CITI_OPERATIONS: [
-    'overview', 'explore', 'transactions', 'documents',
+    'overview', 'explore', 'transactions', 'documents', 'requests', 'portfolio',
     'assets:read', 'operations:verification', 'operations:settlements',
     'operations:custody', 'operations:servicing', 'operations:reconciliation',
     'settlements:read', 'settlements:confirm', 'settlements:cancel', 'transactions:read',
     'operations:payout-approve',
+    'marketplace:read', 'marketplace:order', 'marketplace:list',
+    'financing:respond', 'financing:request', 'invoices:offer', 'invoices:accept-offer',
   ],
   REGULATOR_OBSERVER: [
     'governance:network', 'governance:organizations', 'governance:transactions',

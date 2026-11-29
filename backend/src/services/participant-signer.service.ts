@@ -5,7 +5,14 @@ import { loadDemoSigner } from '../integrations/signing/demo-pem.adapter';
 import { verifyDomain } from '../lib/crypto/ed25519';
 import { SubmissionError } from './submission.service';
 
-const DEFAULT_KEYS: Record<string, string> = { steelco: 'steelco-signing', tata: 'tata-signing' };
+const DEFAULT_KEYS: Record<string, string> = {
+  steelco: 'steelco-signing',
+  tata: 'tata-signing',
+  citi: 'citi-custody',
+  chennai: 'chennai-signing',
+  investor: 'investor-signing',
+  hdfc: 'hdfc-signing',
+};
 
 export function demoSigningEnabled() {
   return process.env.HARVEY_DEMO_SIGNING === 'true' && process.env.NODE_ENV !== 'production';

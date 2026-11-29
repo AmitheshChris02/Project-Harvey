@@ -1,0 +1,36 @@
+<!doctype html>
+<html>
+  <body style="margin:0;font:12px monospace">
+    <iframe id="f" src="/login" style="width:390px;height:844px;border:0"></iframe>
+    <pre id="out">pending</pre>
+    <script>
+      const f = document.getElementById('f');
+      f.onload = () => {
+        setTimeout(() => {
+          const d = f.contentDocument, w = f.contentWindow;
+          const r = (s) => {
+            const el = d.querySelector(s);
+            if (!el) return null;
+            const b = el.getBoundingClientRect();
+            const cs = w.getComputedStyle(el);
+            return { x: Math.round(b.x), w: Math.round(b.width), pad: cs.paddingLeft + '/' + cs.paddingRight };
+          };
+          document.getElementById('out').textContent = JSON.stringify({
+            vw: w.innerWidth,
+            sw: d.documentElement.scrollWidth,
+            mq900: w.matchMedia('(max-width:900px)').matches,
+            mq640: w.matchMedia('(max-width:640px)').matches,
+            login: r('.login'),
+            main: r('.login-main'),
+            hero: r('.login-hero'),
+            lede: r('.login-lede'),
+            slip: r('.login-slip'),
+            inner: r('.slip-inner'),
+            form: r('.slip-form'),
+            demo: r('.demo-grid')
+          }, null, 1);
+        }, 1200);
+      };
+    </script>
+  </body>
+</html>

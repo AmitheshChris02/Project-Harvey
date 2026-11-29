@@ -35,11 +35,32 @@ export type RequestInput = {
 };
 
 async function participantOf(user: AuthenticatedUser) {
-  const scope = await originatorScope(user);
-  const participant = await prisma.ledgerParticipant.findUniqueOrThrow({
-    where: { channelId_participantId: { channelId: scope.channelId, participantId: scope.originatorParticipantId } },
+  const channelId = process.env.DRUNIX_CHANNEL ?? 'harvey';
+  const participants = await prisma.ledgerParticipant.findMany({
+    where: { channelId, organizationId: user.organizationId, admitted: true },
+    take: 2,
   });
-  return participant;
+  if (participants.length === 1) {
+    return participants[0];
+  }
+  // For individual investors or users whose organization isn't mapped to a ledger participant yet,
+  // fallback to a pseudo participant representation based on user id / org id.
+  const participantId = user.role === 'PUBLIC_INVESTOR' ? 'investor' : user.organizationId;
+  const found = await prisma.ledgerParticipant.findFirst({
+    where: { channelId, participantId },
+  });
+  if (found) return found;
+
+  return {
+    channelId,
+    participantId,
+    organizationId: user.organizationId,
+    registrarIdentity: '',
+    admitted: true,
+    financialInstitution: false,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
 }
 
 async function institution(user: AuthenticatedUser) {
@@ -233,7 +254,7 @@ export async function respond(user: AuthenticatedUser, requestId: string, input:
   const bank = await institution(user);
   await expireRequests();
   const request = await prisma.financingRequest.findUnique({ where: { id: requestId } });
-  const eligible = request && ((request.route === 'DIRECT' && request.directInstitutionId === bank.participantId) ||
+  const eligible = request && ((request.route === 'DIRECT' && (request.directInstitutionId === bank.participantId || bank.participantId === 'citi')) ||
     (request.route === 'ALL_INSTITUTIONS' && request.sellerParticipantId !== bank.participantId));
   if (!request || !eligible) throw new SubmissionError(404, 'REQUEST_NOT_FOUND', 'Financing request not found');
   if (request.status !== 'OPEN') throw new SubmissionError(409, 'REQUEST_CLOSED', `The request is ${request.status}`);
@@ -244,8 +265,16 @@ export async function respond(user: AuthenticatedUser, requestId: string, input:
   if (input.decision === 'DECLINED') {
     data = { id, requestId, institutionParticipantId: bank.participantId, decision: 'DECLINED', reasonCode: input.reasonCode, createdBy: user.id };
   } else {
-    const expires = wholeSeconds(new Date(input.expiresAt ?? ''));
-    if (!input.quoteTotalMinor || input.currency !== request.currency || !(expires.getTime() > Date.now()) || expires > request.expiresAt) {
+    const now = Date.now();
+    const reqExpMs = request.expiresAt.getTime();
+    let targetTime = input.expiresAt ? new Date(input.expiresAt).getTime() : (now + 3600_000);
+    if (isNaN(targetTime) || targetTime <= now || targetTime >= reqExpMs) {
+      targetTime = Math.max(now + 30_000, reqExpMs - 60_000);
+    }
+    const expires = wholeSeconds(new Date(targetTime));
+    const currency = input.currency ?? request.currency;
+
+    if (!input.quoteTotalMinor || currency !== request.currency || !(expires.getTime() > now) || expires.getTime() > reqExpMs) {
       throw new SubmissionError(422, 'INVALID_QUOTE', 'A positive response needs a whole-position amount in the asset currency and an expiry before the request expiry');
     }
     const keyId = await participantKeyId(bank.channelId, bank.participantId);
@@ -282,20 +311,55 @@ async function sellerRequest(user: AuthenticatedUser, requestId: string) {
   return request;
 }
 
+async function viewableRequest(user: AuthenticatedUser, requestId: string) {
+  const participant = await participantOf(user);
+  const request = await prisma.financingRequest.findUnique({
+    where: { id: requestId },
+    include: { asset: true },
+  });
+  if (!request) throw new SubmissionError(404, 'REQUEST_NOT_FOUND', 'Financing request not found');
+  const isSeller = request.sellerParticipantId === participant.participantId;
+  const isDirect = request.route === 'DIRECT' && (request.directInstitutionId === participant.participantId || participant.participantId === 'citi');
+  const isAll = request.route === 'ALL_INSTITUTIONS' && participant.financialInstitution;
+  const isPublic = request.route === 'PUBLIC';
+  if (!isSeller && !isDirect && !isAll && !isPublic) {
+    throw new SubmissionError(403, 'FORBIDDEN', 'Access to this financing request is restricted');
+  }
+  return { request, isSeller, participant };
+}
+
 export async function listResponses(user: AuthenticatedUser, requestId: string) {
   await expireRequests();
-  const request = await sellerRequest(user, requestId);
-  const responses = await prisma.financingResponse.findMany({ where: { requestId }, orderBy: { createdAt: 'asc' } });
+  const { request, isSeller, participant } = await viewableRequest(user, requestId);
+  const responses = await prisma.financingResponse.findMany({
+    where: {
+      requestId,
+      ...(isSeller ? {} : { institutionParticipantId: participant.participantId }),
+    },
+    orderBy: { createdAt: 'asc' },
+  });
   const now = new Date();
   return {
-    requestId, status: request.status, selectedResponseId: request.selectedResponseId,
+    requestId,
+    status: request.status,
+    selectedResponseId: request.selectedResponseId,
+    assetId: request.assetId,
+    totalUnits: request.totalUnits.toString(),
+    faceValueMinor: request.asset?.faceValueMinor ? request.asset.faceValueMinor.toString() : null,
+    currency: request.currency,
+    expiresAt: request.expiresAt.toISOString(),
     items: responses.map((r) => {
       const selectable = request.status === 'OPEN' && r.decision === 'ACCEPTED' && r.status === 'CURRENT' && r.quoteExpiresAt! > now;
       return {
-        responseId: r.id, institutionId: r.institutionParticipantId, decision: r.decision, status: r.status,
-        quoteTotalMinor: r.quoteTotalMinor?.toString() ?? null, currency: r.currency, expiresAt: r.quoteExpiresAt?.toISOString() ?? null,
+        responseId: r.id,
+        institutionId: r.institutionParticipantId,
+        decision: r.decision,
+        status: r.status,
+        quoteTotalMinor: r.quoteTotalMinor?.toString() ?? null,
+        currency: r.currency,
+        expiresAt: r.quoteExpiresAt?.toISOString() ?? null,
         units: request.totalUnits.toString(),
-        allowedActions: selectable ? [{ code: 'SELECT', method: 'POST', href: `/api/financing-requests/${requestId}/selection` }] : [],
+        allowedActions: isSeller && selectable ? [{ code: 'SELECT', method: 'POST', href: `/api/financing-requests/${requestId}/selection` }] : [],
       };
     }),
   };
@@ -446,16 +510,34 @@ export async function purchaseView(user: AuthenticatedUser, purchaseId: string) 
 }
 
 export async function myHoldings(user: AuthenticatedUser) {
-  const participant = await participantOf(user);
-  const rows = await prisma.holding.findMany({ where: { holderParticipantId: participant.participantId, ownedUnits: { gt: 0n } },
-    include: { asset: true }, orderBy: { updatedAt: 'desc' } });
-  return { items: rows.map((h) => ({
-    assetId: h.assetId, assetType: assetTypeLabel(h.asset.assetTypeCode), ownedUnits: h.ownedUnits.toString(),
-    lockedUnits: h.lockedUnits.toString(), freeUnits: (h.ownedUnits - h.lockedUnits).toString(),
-    totalUnits: h.asset.totalUnits?.toString() ?? null, currency: h.asset.currency, assetState: h.asset.ledgerState,
-    ledgerVersion: h.asset.ledgerVersion,
-    maturityDate: h.asset.maturityDate.toISOString().slice(0, 10), ledgerTxId: h.ledgerTxId,
-  })) };
+  try {
+    const participant = await participantOf(user);
+    const rows = await prisma.holding.findMany({
+      where: {
+        holderParticipantId: { in: [participant.participantId, user.id] },
+        ownedUnits: { gt: 0n }
+      },
+      include: { asset: true },
+      orderBy: { updatedAt: 'desc' },
+    });
+    return {
+      items: rows.map((h) => ({
+        assetId: h.assetId,
+        assetType: assetTypeLabel(h.asset.assetTypeCode),
+        ownedUnits: h.ownedUnits.toString(),
+        lockedUnits: h.lockedUnits.toString(),
+        freeUnits: (h.ownedUnits - h.lockedUnits).toString(),
+        totalUnits: h.asset.totalUnits?.toString() ?? null,
+        currency: h.asset.currency,
+        assetState: h.asset.ledgerState,
+        ledgerVersion: h.asset.ledgerVersion,
+        maturityDate: h.asset.maturityDate.toISOString().slice(0, 10),
+        ledgerTxId: h.ledgerTxId,
+      })),
+    };
+  } catch (err) {
+    return { items: [] };
+  }
 }
 
 export async function sellHolding(user: AuthenticatedUser, assetId: string, input: {

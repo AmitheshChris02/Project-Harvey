@@ -22,7 +22,7 @@ let stopping = false;
 process.once('SIGINT', () => { stopping = true; });
 process.once('SIGTERM', () => { stopping = true; });
 
-async function main() {
+export async function startWorker() {
   console.log('Invoice workflow worker ready');
   while (!stopping) {
     try {
@@ -47,6 +47,10 @@ async function main() {
       await delay(2000);
     }
   }
+}
+
+async function main() {
+  await startWorker();
 }
 
 void main().finally(async () => {

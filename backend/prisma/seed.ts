@@ -6,9 +6,14 @@ import type { AppRole } from '../src/types';
 
 const prisma = new PrismaClient();
 
-const accounts: Array<{ name: string; email: string; organization: string; accountType: 'INDIVIDUAL' | 'ORGANIZATION'; role: AppRole; participantId: string }> = [
-  { name: 'SteelCo Administrator', email: 'organization@harvey.demo', organization: 'SteelCo Pvt Ltd', accountType: 'ORGANIZATION', role: 'ORIGINATOR', participantId: 'steelco' },
-  { name: 'Priya Raman', email: 'individual@harvey.demo', organization: 'Priya Capital', accountType: 'INDIVIDUAL', role: 'PUBLIC_INVESTOR', participantId: 'investor' },
+const accounts: Array<{ name: string; email: string; organization: string; accountType: 'INDIVIDUAL' | 'ORGANIZATION'; role: AppRole; participantId: string; financialInstitution?: boolean; mspId?: string }> = [
+  { name: 'SteelCo Administrator', email: 'organization@harvey.demo', organization: 'SteelCo Pvt Ltd', accountType: 'ORGANIZATION', role: 'ORIGINATOR', participantId: 'steelco', mspId: 'Org1MSP' },
+  { name: 'SteelCo Admin', email: 'steelco@harvey.demo', organization: 'SteelCo Pvt Ltd', accountType: 'ORGANIZATION', role: 'ORIGINATOR', participantId: 'steelco', mspId: 'Org1MSP' },
+  { name: 'Tata Motors Admin', email: 'tata@harvey.demo', organization: 'Tata Motors Ltd', accountType: 'ORGANIZATION', role: 'OBLIGOR', participantId: 'tata', mspId: 'Org1MSP' },
+  { name: 'Tata Motors Admin', email: 'tata@tasr.demo', organization: 'Tata Motors Ltd', accountType: 'ORGANIZATION', role: 'OBLIGOR', participantId: 'tata', mspId: 'Org1MSP' },
+  { name: 'Citibank Operations', email: 'citi@harvey.demo', organization: 'Citibank Operations', accountType: 'ORGANIZATION', role: 'CITI_OPERATIONS', participantId: 'citi', financialInstitution: true, mspId: 'Org2MSP' },
+  { name: 'Citibank Operations', email: 'citiops@tasr.demo', organization: 'Citibank Operations', accountType: 'ORGANIZATION', role: 'CITI_OPERATIONS', participantId: 'citi', financialInstitution: true, mspId: 'Org2MSP' },
+  { name: 'Priya Raman', email: 'individual@harvey.demo', organization: 'Priya Capital', accountType: 'INDIVIDUAL', role: 'PUBLIC_INVESTOR', participantId: 'investor', mspId: 'Org1MSP' },
 ];
 
 async function main() {
@@ -19,7 +24,8 @@ async function main() {
 
   await prisma.$transaction(async (tx) => {
     for (const account of accounts) {
-      const organization = await tx.organization.upsert({ where: { name: account.organization }, create: { name: account.organization, mspId: 'Org1MSP' }, update: { mspId: 'Org1MSP' } });
+      const mspId = account.mspId ?? 'Org1MSP';
+      const organization = await tx.organization.upsert({ where: { name: account.organization }, create: { name: account.organization, mspId }, update: { mspId } });
       const role = await tx.role.upsert({ where: { name: account.role }, create: { name: account.role }, update: {} });
       const user = await tx.user.upsert({
         where: { email: account.email },
@@ -37,8 +43,8 @@ async function main() {
       if (registrarIdentity) {
         await tx.ledgerParticipant.upsert({
           where: { channelId_participantId: { channelId, participantId: account.participantId } },
-          create: { channelId, participantId: account.participantId, organizationId: organization.id, registrarIdentity, admitted: true, financialInstitution: false },
-          update: { organizationId: organization.id, registrarIdentity, admitted: true },
+          create: { channelId, participantId: account.participantId, organizationId: organization.id, registrarIdentity, admitted: true, financialInstitution: Boolean(account.financialInstitution) },
+          update: { organizationId: organization.id, registrarIdentity, admitted: true, financialInstitution: Boolean(account.financialInstitution) },
         });
       }
     }

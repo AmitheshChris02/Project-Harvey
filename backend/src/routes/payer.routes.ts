@@ -21,7 +21,10 @@ const decisionInput = z.object({
   path: ['reasonCode'], message: 'A dispute requires a reason code',
 });
 const gateCode = 'PAYER_ACKNOWLEDGEMENT';
-const waiting = 'AWAITING_PAYER_ACKNOWLEDGEMENT';
+// Accept both states: REGISTERED (freshly minted, Drunix sets this) and the
+// explicit AWAITING_PAYER_ACKNOWLEDGEMENT state that the ledger transitions to
+// once it has set the counterparty.  Either requires Tata's acknowledgement.
+const PAYER_ACK_STATES = ['AWAITING_PAYER_ACKNOWLEDGEMENT', 'REGISTERED'] as const;
 
 router.get('/', async (req, res, next) => {
   try {
@@ -44,7 +47,7 @@ router.post('/:id/decision', async (req, res, next) => {
     const asset = await prisma.asset.findFirst({ where: { assetId: req.params.id, ledgerChannel: scope.channelId,
       counterpartyParticipantId: scope.originatorParticipantId, assetTypeCode: 'INVOICE' } });
     if (!asset) { res.status(404).json({ error: { code: 'ASSET_NOT_FOUND' } }); return; }
-    if (asset.ledgerState !== waiting || asset.ledgerVersion !== input.expectedLedgerVersion) {
+    if (!PAYER_ACK_STATES.includes(asset.ledgerState as any) || asset.ledgerVersion !== input.expectedLedgerVersion) {
       res.status(409).json({ error: { code: 'STALE_ASSET' } }); return;
     }
     if (scope.originatorParticipantId !== 'tata' || process.env.HARVEY_DEMO_SIGNING !== 'true' || process.env.NODE_ENV === 'production') {

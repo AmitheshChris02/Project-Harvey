@@ -1,371 +1,259 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
-import {
-  Landmark,
-  ShieldCheck,
-  ArrowRight,
-  Sparkles,
-  ExternalLink,
-  Lock,
-  Play,
-  Zap,
-  Building,
-  Check,
-  AlertTriangle,
-} from "lucide-react";
-import { HeroCanvas } from "./HeroCanvas";
+import { Landmark, ShieldCheck, ArrowRight, ExternalLink, Lock, Zap } from "lucide-react";
 import { Hero3DStage } from "./Hero3DStage";
 import { DvPSimulator } from "./DvPSimulator";
 import { LifecycleExplorer } from "./LifecycleExplorer";
 import { WorkspacesShowcase } from "./WorkspacesShowcase";
 import { useAuth } from "../../app/providers";
+import { Button } from "../ui";
 
 export const LandingPage: React.FC = () => {
   const { user } = useAuth();
   const nav = useNavigate();
 
   const handleLaunchWorkspace = (path: string) => {
-    if (user) {
-      nav(path);
-    } else {
-      nav("/login");
-    }
+    nav(user ? path : "/login");
   };
 
   const scrollTo = (id: string) => {
-    const el = document.getElementById(id);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth" });
-    }
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
   };
 
   return (
-    <div className="min-h-screen bg-[#060b14] text-slate-100 font-sans selection:bg-teal-500 selection:text-white overflow-x-hidden">
-      {/* ──────────────── 1. FLOATING SAAS NAVBAR ──────────────── */}
-      <header className="fixed top-0 left-0 right-0 z-50 bg-[#060b14]/80 backdrop-blur-xl border-b border-white/10 px-4 lg:px-8 py-3.5 transition-all">
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
-          {/* Logo & Brand */}
-          <div className="flex items-center gap-2.5 cursor-pointer" onClick={() => scrollTo("hero")}>
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-teal-500 to-blue-600 text-white flex items-center justify-center font-bold shadow-md shadow-teal-500/20">
-              <Landmark size={17} />
-            </div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-sm font-black tracking-wider text-white">PROJECT HARVEY</span>
-              <span className="text-[10px] text-slate-300 hidden sm:inline font-medium">TASR</span>
-            </div>
-          </div>
+    <div className="landing">
+      <header className="landing-nav">
+        <div className="landing-nav-inner">
+          <button className="brand" onClick={() => scrollTo("hero")} aria-label="Harvey, back to top">
+            <span className="brand-mark" aria-hidden="true">
+              H
+            </span>
+            <span className="brand-name">Harvey</span>
+            <span className="brand-sub">TASR</span>
+          </button>
 
-          {/* Clean Navigation Links */}
-          <nav className="hidden lg:flex items-center gap-7 text-xs font-semibold text-slate-300">
-            <button onClick={() => scrollTo("hero")} className="hover:text-teal-400 transition">
-              Overview
-            </button>
-            <button onClick={() => scrollTo("dvp-sim")} className="hover:text-teal-400 transition flex items-center gap-1.5">
-              <Zap size={12} className="text-amber-400" /> DvP Simulator
-            </button>
-            <button onClick={() => scrollTo("lifecycle")} className="hover:text-teal-400 transition">
-              10-Stage Rail
-            </button>
-            <button onClick={() => scrollTo("workspaces")} className="hover:text-teal-400 transition">
-              Three Workspaces
-            </button>
-            <button onClick={() => nav("/signup")} className="hover:text-teal-400 transition">
-              Create account
-            </button>
-            <a
-              href="http://localhost:3001/api-docs"
-              target="_blank"
-              rel="noreferrer"
-              className="hover:text-teal-400 transition flex items-center gap-1 text-slate-400"
-            >
-              API Docs <ExternalLink size={10} />
+          <nav className="nav-links" aria-label="Sections">
+            <button onClick={() => scrollTo("hero")}>Overview</button>
+            <button onClick={() => scrollTo("dvp-sim")}>DvP simulator</button>
+            <button onClick={() => scrollTo("lifecycle")}>Lifecycle</button>
+            <button onClick={() => scrollTo("workspaces")}>Workspaces</button>
+            <button onClick={() => nav("/signup")}>Create account</button>
+            <a href="http://localhost:3001/api-docs" target="_blank" rel="noreferrer">
+              API docs <ExternalLink size={10} />
             </a>
           </nav>
 
-          {/* Quick Action */}
-          <div className="flex items-center gap-3">
-            <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900 border border-white/10 text-[10px] font-mono text-slate-400">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Drunix Network Online</span>
-            </div>
-
+          <div className="nav-cta">
+            <span className="net-status">
+              <span className="dot-live" aria-hidden="true" />
+              Network online
+            </span>
             {user ? (
-              <button
+              <Button
+                size="sm"
                 onClick={() =>
                   nav(user.defaultWorkspace === "marketplace" ? "/marketplace" : `/${user.defaultWorkspace}`)
                 }
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-teal-600 text-white hover:bg-teal-500 transition shadow-md shadow-teal-500/20"
               >
-                Enter App <ArrowRight size={13} />
-              </button>
+                Enter workspace
+              </Button>
             ) : (
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => nav("/login")}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition"
-                >
-                  Sign In
-                </button>
-                <button
-                  onClick={() => nav("/signup")}
-                  className="flex items-center gap-1 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-teal-600 text-white hover:bg-teal-500 transition shadow"
-                >
-                  Get started <Sparkles size={12} className="text-white" />
-                </button>
-              </div>
+              <>
+                <Button size="sm" variant="ghost" onClick={() => nav("/login")}>
+                  Sign in
+                </Button>
+                <Button size="sm" onClick={() => nav("/signup")}>
+                  Get started
+                </Button>
+              </>
             )}
           </div>
         </div>
       </header>
 
-      {/* ──────────────── 2. HERO SECTION (CLEAN & SPACIOUS) ──────────────── */}
-      <section id="hero" className="relative pt-32 pb-20 md:pt-40 md:pb-28 overflow-hidden min-h-[85vh] flex flex-col justify-center">
-        {/* Subtle 3D Canvas Background */}
-        <HeroCanvas />
+      <section id="hero" className="hero">
+        <div className="hero-inner">
+          <div>
+            <p className="hero-kicker">
+              <span className="dot-live" aria-hidden="true" />
+              Live on NPCI Drunix, settled through Citibank
+            </p>
 
-        <div className="max-w-7xl mx-auto px-4 lg:px-8 relative z-10 w-full">
-          <div className="grid lg:grid-cols-12 gap-12 lg:gap-14 items-center">
-            {/* Left Narrative Column */}
-            <div className="lg:col-span-7 space-y-6 text-center lg:text-left">
-              {/* Eyebrow Pill */}
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-teal-500/10 border border-teal-500/25 text-teal-300 text-xs font-semibold">
-                <Sparkles size={12} className="text-teal-400" />
-                <span>NPCI Drunix &bull; Citibank Settlement Rail</span>
-              </div>
+            <h1>
+              Verification, once.
+              <br />
+              Finance, everywhere.
+            </h1>
 
-              {/* Clean Headline */}
-              <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black text-white tracking-tight leading-[1.08]">
-                Moving{' '}
-              <span
-                style={{
-                  background: 'linear-gradient(90deg, #2dd4bf, #38bdf8)',
-                  WebkitBackgroundClip: 'text',
-                  WebkitTextFillColor: 'transparent',
-                  backgroundClip: 'text',
-                }}
-              >
-                Claims
-              </span>{' '}
-              at the Speed of Money.
-              </h1>
+            <p className="hero-lede">
+              Harvey records legally recognised claims on a shared, permissioned rail. One obligor attestation is
+              inherited by every financier, duplicate pledges are refused by contract, and money moves only against
+              title.
+            </p>
 
-              {/* Focused Subheadline */}
-              <p className="text-sm sm:text-base text-slate-300 font-normal leading-relaxed max-w-xl mx-auto lg:mx-0">
-                A shared, permissioned rail for moving legally recognized claims — eliminating duplicate verification,
-                preventing double-financing fraud, and unlocking atomic Delivery-versus-Payment (DvP).
-              </p>
-
-              {/* Simplified Action Row */}
-              <div className="flex flex-wrap items-center justify-center lg:justify-start gap-3 pt-1">
-                <button
-                  onClick={() => (user ? nav("/marketplace") : nav("/signup"))}
-                  className="flex items-center gap-2 px-5 py-3 rounded-xl text-xs font-bold bg-teal-600 text-white hover:bg-teal-500 transition shadow-lg shadow-teal-500/20 transform hover:-translate-y-0.5"
-                >
-                  {user ? "Open Live Marketplace" : "Create an account"} <ArrowRight size={14} />
-                </button>
-
-                <button
-                  onClick={() => scrollTo("dvp-sim")}
-                  className="flex items-center gap-2 px-4 py-3 rounded-xl text-xs font-semibold bg-white/5 text-slate-200 hover:text-white hover:bg-white/10 border border-white/10 transition"
-                >
-                  <Play size={12} fill="currentColor" className="text-teal-400" /> Try DvP Simulator
-                </button>
-              </div>
-
-              {/* Minimal Trust Strip */}
-              <div className="pt-3 flex flex-wrap items-center justify-center lg:justify-start gap-5 text-[11px] text-slate-400 font-medium">
-                <span className="flex items-center gap-1.5">
-                  <ShieldCheck size={14} className="text-emerald-400" /> Zero Double-Financing Risk
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <Lock size={13} className="text-teal-400" /> Permissioned Consensus
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <Landmark size={13} className="text-blue-400" /> Regulated Citi Settlement
-                </span>
-              </div>
+            <div className="hero-actions">
+              <Button onClick={() => (user ? nav("/marketplace") : nav("/signup"))}>
+                {user ? "Open the marketplace" : "Create an account"} <ArrowRight size={13} />
+              </Button>
+              <Button variant="secondary" onClick={() => scrollTo("dvp-sim")}>
+                Run a settlement
+              </Button>
             </div>
 
-            {/* Right 3D Showcase Card */}
-            <div className="lg:col-span-5">
-              <Hero3DStage onExploreAsset={(id) => (user ? nav(`/marketplace/assets/${id}`) : nav("/signup"))} />
+            <div className="hero-trust">
+              <span>
+                <ShieldCheck size={13} /> No double-financing
+              </span>
+              <span>
+                <Lock size={13} /> Permissioned consensus
+              </span>
+              <span>
+                <Landmark size={13} /> Regulated settlement
+              </span>
             </div>
+          </div>
+
+          <div>
+            <Hero3DStage
+              onExploreAsset={(id) => (user ? nav(`/marketplace/assets/${id}`) : nav("/signup"))}
+            />
           </div>
         </div>
       </section>
 
-      {/* ──────────────── 3. SLEEK METRIC BAR ──────────────── */}
-      <section className="border-y border-white/10 bg-[#070d18]/90 backdrop-blur-md py-6">
-        <div className="max-w-7xl mx-auto px-4 lg:px-8">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
-            <div>
-              <div className="text-2xl md:text-3xl font-extrabold text-white">₹100,000 Cr</div>
-              <div className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold mt-0.5">MSME Liquidity Target</div>
-            </div>
-            <div>
-              <div className="text-2xl md:text-3xl font-extrabold text-teal-400">&lt; 850 ms</div>
-              <div className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold mt-0.5">Atomic DvP Finality</div>
-            </div>
-            <div>
-              <div className="text-2xl md:text-3xl font-extrabold text-emerald-400">0% Fraud</div>
-              <div className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold mt-0.5">Duplicate Pledge Guard</div>
-            </div>
-            <div>
-              <div className="text-2xl md:text-3xl font-extrabold text-blue-400">100% Regulated</div>
-              <div className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold mt-0.5">RBI & SEBI Aligned</div>
-            </div>
+      <section className="stat-bar" aria-label="Targets">
+        <div className="stat-grid">
+          <div className="stat">
+            <b>₹100,000 Cr</b>
+            <span>MSME liquidity target</span>
+          </div>
+          <div className="stat">
+            <b>&lt; 850 ms</b>
+            <span>Atomic DvP finality</span>
+          </div>
+          <div className="stat">
+            <b>Zero</b>
+            <span>Duplicate pledges accepted</span>
+          </div>
+          <div className="stat">
+            <b>100%</b>
+            <span>RBI and SEBI aligned</span>
           </div>
         </div>
       </section>
 
-      {/* ──────────────── 4. CLEAN PROBLEM VS SOLUTION ──────────────── */}
-      <section className="py-20 md:py-24 max-w-7xl mx-auto px-4 lg:px-8">
-        <div className="text-center max-w-2xl mx-auto mb-14">
-          <span className="text-xs font-mono font-bold uppercase tracking-widest text-teal-400">The Problem & Fix</span>
-          <h2 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight mt-1">
-            Why Verification Has No Shared Memory
-          </h2>
-          <p className="text-xs md:text-sm text-slate-400 mt-2">
-            Every bank today independently re-verifies the same invoice from scratch — creating a 10-day delay, a ₹3 Lakh fee haircut, and severe duplicate-financing vulnerability.
+      <section className="section">
+        <div className="section-head">
+          <span className="kicker">The problem</span>
+          <h2>Verification has no shared memory</h2>
+          <p>
+            Every bank re-verifies the same invoice from scratch: ten days of delay, a ₹3 lakh haircut on a ₹1 crore
+            claim, and no defence against the same receivable being pledged twice.
           </p>
         </div>
 
-        <div className="grid md:grid-cols-2 gap-6">
-          {/* Current Manual State */}
-          <div className="rounded-2xl bg-slate-900/40 border border-white/10 p-6 md:p-7 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-white/10">
-              <span className="text-xs font-mono font-bold uppercase text-red-400">Today's Fragmented Reality</span>
-              <AlertTriangle size={14} className="text-red-400" />
+        <div className="two-up">
+          <div className="sheet">
+            <div className="sheet-head">
+              <span>Today, in isolation</span>
+              <span className="badge red">Fragmented</span>
             </div>
-            <ul className="space-y-3 text-xs text-slate-300">
-              <li className="flex items-start gap-2.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-red-400 mt-1.5 flex-shrink-0" />
-                <span><b>Duplicate Due Diligence:</b> ₹3 Lakh loss per ₹1 Cr invoice because each bank redoes manual checks from scratch.</span>
+            <ul className="ledger-list">
+              <li>
+                <b>Duplicate due diligence.</b> Each financier repeats the same manual checks, and the cost lands on the
+                supplier.
               </li>
-              <li className="flex items-start gap-2.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-red-400 mt-1.5 flex-shrink-0" />
-                <span><b>Double-Pledging Fraud:</b> Dishonest suppliers submit identical invoices to multiple financiers simultaneously.</span>
+              <li>
+                <b>Double pledging.</b> Identical invoices reach several financiers at once, with no shared record to
+                contradict them.
               </li>
-              <li className="flex items-start gap-2.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-red-400 mt-1.5 flex-shrink-0" />
-                <span><b>Retail Exclusion:</b> Municipal bonds require institutional lot sizes; citizens cannot buy debt for local infrastructure.</span>
+              <li>
+                <b>Retail exclusion.</b> Municipal debt trades in institutional lot sizes, so citizens cannot hold the
+                infrastructure they fund.
               </li>
             </ul>
           </div>
 
-          {/* Project Harvey Solution */}
-          <div className="rounded-2xl bg-gradient-to-b from-teal-950/20 to-slate-900/60 border border-teal-500/30 p-6 md:p-7 space-y-4 shadow-lg shadow-teal-500/5">
-            <div className="flex items-center justify-between pb-3 border-b border-white/10">
-              <span className="text-xs font-mono font-bold uppercase text-teal-400">Project Harvey Rail</span>
-              <ShieldCheck size={16} className="text-emerald-400" />
+          <div className="sheet">
+            <div className="sheet-head">
+              <span>On the Harvey rail</span>
+              <span className="badge green">Shared record</span>
             </div>
-            <ul className="space-y-3 text-xs text-slate-300">
-              <li className="flex items-start gap-2.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-teal-400 mt-1.5 flex-shrink-0" />
-                <span><b>Attest Once, Inherit Free:</b> Tata Motors acknowledges goods once; every financier inherits the verified fact instantly.</span>
+            <ul className="ledger-list">
+              <li>
+                <b>Attest once, inherit freely.</b> Tata Motors acknowledges the goods once; every later financier
+                inherits that verified fact.
               </li>
-              <li className="flex items-start gap-2.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-teal-400 mt-1.5 flex-shrink-0" />
-                <span><b>Smart Contract Encumbrance Guard:</b> Invoices already pledged elsewhere are automatically rejected by Drunix.</span>
+              <li>
+                <b>Encumbrance guard.</b> A claim already pledged elsewhere is refused by the contract before money is
+                reserved.
               </li>
-              <li className="flex items-start gap-2.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-teal-400 mt-1.5 flex-shrink-0" />
-                <span><b>Fractional ₹5,000 Retail Units:</b> Chennai municipal debt accessible to everyday citizens with automated coupon servicing.</span>
+              <li>
+                <b>₹5,000 retail units.</b> Chennai municipal debt reaches everyday investors, with coupon servicing
+                automated.
               </li>
             </ul>
           </div>
         </div>
       </section>
 
-      {/* ──────────────── 5. DVP SIMULATOR WIDGET ──────────────── */}
-      <section id="dvp-sim" className="py-12 max-w-7xl mx-auto px-4 lg:px-8">
+      <section id="dvp-sim" className="section">
         <DvPSimulator />
       </section>
 
-      {/* ──────────────── 6. UNIVERSAL 10-STAGE LIFECYCLE ──────────────── */}
-      <section id="lifecycle" className="py-12 max-w-7xl mx-auto px-4 lg:px-8">
+      <section id="lifecycle" className="section">
         <LifecycleExplorer />
       </section>
 
-      {/* ──────────────── 7. THREE WORKSPACES SHOWCASE ──────────────── */}
-      <section id="workspaces" className="py-12 max-w-7xl mx-auto px-4 lg:px-8">
+      <section id="workspaces" className="section">
         <WorkspacesShowcase onLaunchWorkspace={handleLaunchWorkspace} />
       </section>
 
-      {/* ──────────────── 8. REGULATORY PILLARS ──────────────── */}
-      {/* ──────────────── 9. REGULATORY PILLARS ──────────────── */}
-      <section className="py-16 border-t border-white/10 bg-[#070d18]">
-        <div className="max-w-7xl mx-auto px-4 lg:px-8">
-          <div className="text-center max-w-xl mx-auto mb-10">
-            <span className="text-xs font-mono text-teal-400 uppercase tracking-widest font-bold">
-              Enforceable Under Indian Law
-            </span>
-            <h2 className="text-xl md:text-2xl font-bold text-white mt-1">
-              Real Legal Claims, Not Synthetic Tokens
-            </h2>
+      <section className="section" style={{ borderTop: "1px solid var(--rule)" }}>
+        <div className="section-head">
+          <span className="kicker">Enforceable under Indian law</span>
+          <h2>Real legal claims, not synthetic tokens</h2>
+        </div>
+
+        <div className="pillar-grid">
+          <div className="pillar">
+            <div className="pillar-label">SEBI</div>
+            <b>Municipal debt securities</b>
+            <p>Issued under the SEBI regulations for issue and listing of municipal debt.</p>
           </div>
-
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
-            <div className="p-4 rounded-xl bg-slate-900/60 border border-white/5 space-y-1.5">
-              <div className="text-teal-400 font-bold uppercase font-mono text-[10px]">SEBI Norms</div>
-              <div className="font-semibold text-white">Municipal Debt Securities</div>
-              <div className="text-slate-400 text-[11px] leading-relaxed">
-                Complies with SEBI (Issue & Listing of Municipal Debt) Regulations.
-              </div>
-            </div>
-
-            <div className="p-4 rounded-xl bg-slate-900/60 border border-white/5 space-y-1.5">
-              <div className="text-blue-400 font-bold uppercase font-mono text-[10px]">RBI Mandates</div>
-              <div className="font-semibold text-white">Trade Receivables Discounting</div>
-              <div className="text-slate-400 text-[11px] leading-relaxed">
-                Structured as legally enforceable receivables; money moves only through regulated banks.
-              </div>
-            </div>
-
-            <div className="p-4 rounded-xl bg-slate-900/60 border border-white/5 space-y-1.5">
-              <div className="text-purple-400 font-bold uppercase font-mono text-[10px]">IFSCA Guidelines</div>
-              <div className="font-semibold text-white">Real-World Asset Rails</div>
-              <div className="text-slate-400 text-[11px] leading-relaxed">
-                Engineered to IFSCA's active consultation on asset tokenization.
-              </div>
-            </div>
-
-            <div className="p-4 rounded-xl bg-slate-900/60 border border-white/5 space-y-1.5">
-              <div className="text-emerald-400 font-bold uppercase font-mono text-[10px]">DPDPA 2023</div>
-              <div className="font-semibold text-white">Privacy by Architecture</div>
-              <div className="text-slate-400 text-[11px] leading-relaxed">
-                Zero personal KYC or PII stored on the shared ledger.
-              </div>
-            </div>
+          <div className="pillar">
+            <div className="pillar-label">RBI</div>
+            <b>Trade receivables</b>
+            <p>Structured as enforceable receivables, discounted through regulated banks.</p>
+          </div>
+          <div className="pillar">
+            <div className="pillar-label">IFSCA</div>
+            <b>Real-world asset rails</b>
+            <p>Engineered against IFSCA's consultation on asset tokenisation.</p>
+          </div>
+          <div className="pillar">
+            <div className="pillar-label">DPDPA 2023</div>
+            <b>Privacy by architecture</b>
+            <p>No personal KYC data is written to the shared ledger.</p>
           </div>
         </div>
       </section>
 
-      {/* ──────────────── 10. CLEAN FOOTER ──────────────── */}
-      <footer className="border-t border-white/10 bg-[#050811] py-10 text-slate-400 text-xs">
-        <div className="max-w-7xl mx-auto px-4 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-6">
-          <div className="flex items-center gap-2.5">
-            <div className="w-6 h-6 rounded-md bg-teal-500/20 text-teal-400 border border-teal-500/40 flex items-center justify-center font-bold">
-              <Landmark size={13} />
-            </div>
-            <span className="text-white font-bold text-xs">Project Harvey &bull; TASR</span>
-          </div>
+      <footer className="landing-foot">
+        <div className="landing-foot-inner">
+          <span className="flex items-center gap-2">
+            <Zap size={12} /> Harvey · Trusted asset &amp; settlement rail
+          </span>
 
-          <div className="flex items-center gap-6 text-[11px]">
-            <a href="http://localhost:3001/api-docs" target="_blank" rel="noreferrer" className="hover:text-white transition">
-              Swagger API
+          <nav aria-label="Footer">
+            <a href="http://localhost:3001/api-docs" target="_blank" rel="noreferrer">
+              API reference
             </a>
-            <button onClick={() => nav("/signup")} className="hover:text-white transition">
-              Create account
-            </button>
-            <button onClick={() => scrollTo("hero")} className="hover:text-white transition">
-              Back to Top &uarr;
-            </button>
-          </div>
+            <button onClick={() => nav("/signup")}>Create account</button>
+            <button onClick={() => scrollTo("hero")}>Back to top</button>
+          </nav>
 
-          <div className="text-[10px] text-slate-500">
-            Built on NPCI Drunix & Citibank DvP Settlement Rail.
-          </div>
+          <span>Built on NPCI Drunix and the Citibank settlement rail.</span>
         </div>
       </footer>
     </div>

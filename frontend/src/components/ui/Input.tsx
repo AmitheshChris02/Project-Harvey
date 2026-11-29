@@ -6,6 +6,11 @@ interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   error?: string;
   hint?: string;
   passwordToggle?: boolean;
+  /**
+   * `boxed` is the default field used inside the product.
+   * `ruled` sits on a bare line, like a field on a printed bank form.
+   */
+  variant?: "boxed" | "ruled";
 }
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(
@@ -16,6 +21,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
       hint,
       type = "text",
       passwordToggle = false,
+      variant = "boxed",
       id: idProp,
       className = "",
       ...rest
@@ -30,12 +36,30 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
     const isPassword = type === "password" && passwordToggle;
     const resolvedType = isPassword ? (showPassword ? "text" : "password") : type;
 
+    const ruled = variant === "ruled";
+
+    const fieldClasses = ruled
+      ? [
+          "w-full rounded-none border-0 border-b border-rule-strong bg-transparent px-0 py-2 text-[14px] text-ink",
+          "placeholder:text-[#A9B0A2] outline-none transition",
+          "focus:border-passbook focus:shadow-[0_1px_0_0_#16453A]",
+          error ? "border-margin" : "",
+        ]
+      : [
+          "w-full rounded-[2px] border bg-white px-3 py-2.5 text-sm text-ink",
+          "placeholder:text-slate-400 outline-none transition",
+          "focus:ring-2 focus:ring-passbook/20 focus:border-passbook",
+          error
+            ? "border-margin focus:ring-margin/20 focus:border-margin"
+            : "border-rule-strong hover:border-slate-400",
+        ];
+
     return (
-      <div className="flex flex-col gap-1">
+      <div className={ruled ? "flex flex-col gap-1.5" : "flex flex-col gap-1"}>
         {label && (
           <label
             htmlFor={id}
-            className="text-xs font-semibold text-slate-600 select-none"
+            className="text-[11.5px] font-medium text-slate-500 select-none"
           >
             {label}
           </label>
@@ -52,16 +76,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
                 .filter(Boolean)
                 .join(" ") || undefined
             }
-            className={[
-              "w-full rounded-lg border bg-white px-3 py-2.5 text-sm text-slate-800",
-              "placeholder:text-slate-400 outline-none transition",
-              "focus:ring-2 focus:ring-teal-500 focus:ring-offset-0 focus:border-teal-500",
-              error
-                ? "border-red-400 focus:ring-red-400 focus:border-red-400"
-                : "border-slate-300 hover:border-slate-400",
-              isPassword ? "pr-10" : "",
-              className,
-            ]
+            className={[...fieldClasses, isPassword ? "pr-10" : "", className]
               .filter(Boolean)
               .join(" ")}
             {...rest}
@@ -87,7 +102,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
         )}
 
         {error && (
-          <p id={`${id}-error`} role="alert" className="text-xs text-red-600">
+          <p id={`${id}-error`} role="alert" className="text-xs text-margin">
             {error}
           </p>
         )}

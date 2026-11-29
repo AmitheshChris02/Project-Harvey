@@ -13,6 +13,7 @@
     "test": "jest",
     "test:watch": "jest --watch",
     "db:seed": "tsx prisma/seed.ts",
+    "seed:demo": "tsx prisma/seed-demo.ts",
     "worker": "tsx src/workers/main.ts",
     "test:integration": "jest -c jest.integration.config.js --runInBand"
   },
@@ -46,7 +47,7 @@
     "jose": "^5.9.6",
     "morgan": "^1.10.0",
     "pdf-parse": "2.4.5",
-    "pg": "8.16.3",
+    "pg": "^8.16.3",
     "swagger-ui-express": "^5.0.1",
     "uuid": "^10.0.0",
     "zod": "^3.23.8"

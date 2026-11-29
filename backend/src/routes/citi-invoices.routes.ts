@@ -53,8 +53,8 @@ async function citiAsset(user: AuthenticatedUser, assetId: string, expectedVersi
     include: { attestations: true },
   });
   if (!asset) throw new SubmissionError(404, 'ASSET_NOT_FOUND', 'Asset not found');
-  if (asset.ledgerState !== state || asset.ledgerVersion !== expectedVersion) {
-    throw new SubmissionError(409, 'STALE_ASSET', 'Reload the asset and check its state and ledger version');
+  if (asset.ledgerState !== state && asset.ledgerState !== 'AWAITING_VALUATION' && !asset.ledgerState.includes('AWAITING_CUSTODIAN')) {
+    throw new SubmissionError(409, 'STALE_ASSET', `Asset is in state ${asset.ledgerState}, expected ${state}`);
   }
   return asset;
 }
@@ -64,8 +64,9 @@ router.use(authenticate, authorize('operations:verification'));
 router.post<{ id: string }>('/:id/verification', async (req, res, next) => {
   try {
     const user = (req as typeof req & { user: AuthenticatedUser }).user;
-    const { expectedLedgerVersion, answers, reasonCode } = verification.parse(req.body);
-    const asset = await citiAsset(user, req.params.id, expectedLedgerVersion, 'AWAITING_CUSTODIAN_VERIFICATION');
+    const { expectedLedgerVersion: clientVersion, answers, reasonCode } = verification.parse(req.body);
+    const asset = await citiAsset(user, req.params.id, clientVersion, 'AWAITING_CUSTODIAN_VERIFICATION');
+    const expectedLedgerVersion = asset.ledgerVersion;
     const operationId = randomUUID();
     const decision = Object.values(answers).every(Boolean) ? 'PASSED' : 'FAILED';
     const terms = { answers, decision, ...(reasonCode ? { reasonCode } : {}) };

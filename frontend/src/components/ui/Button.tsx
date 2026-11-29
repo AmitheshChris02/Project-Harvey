@@ -11,34 +11,34 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 
 const variantClasses: Record<ButtonVariant, string> = {
   primary: [
-    'bg-[#0F2A4A] text-white border border-[#0F2A4A]',
-    'hover:bg-[#173b63] hover:border-[#173b63]',
-    'focus-visible:ring-2 focus-visible:ring-[#0F2A4A] focus-visible:ring-offset-2',
+    'bg-passbook text-white border border-passbook',
+    'hover:bg-passbook-deep hover:border-passbook-deep',
+    'focus-visible:ring-2 focus-visible:ring-passbook focus-visible:ring-offset-2',
   ].join(' '),
 
   secondary: [
-    'bg-white text-[#0F9D91] border border-[#0F9D91]',
-    'hover:bg-[#e5f7f5]',
-    'focus-visible:ring-2 focus-visible:ring-[#0F9D91] focus-visible:ring-offset-2',
+    'bg-white text-passbook border border-passbook',
+    'hover:bg-passbook-pale',
+    'focus-visible:ring-2 focus-visible:ring-passbook focus-visible:ring-offset-2',
   ].join(' '),
 
   ghost: [
-    'bg-transparent text-[#29425d] border border-transparent',
-    'hover:bg-[#f2f6fa]',
+    'bg-transparent text-ink border border-transparent',
+    'hover:bg-[#EAEBE3]',
     'focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2',
   ].join(' '),
 
   danger: [
-    'bg-red-600 text-white border border-red-600',
-    'hover:bg-red-700 hover:border-red-700',
-    'focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2',
+    'bg-margin text-white border border-margin',
+    'hover:bg-[#8E2A23] hover:border-[#8E2A23]',
+    'focus-visible:ring-2 focus-visible:ring-margin focus-visible:ring-offset-2',
   ].join(' '),
 };
 
 const sizeClasses: Record<ButtonSize, string> = {
-  sm: 'px-3 py-1.5 text-xs gap-1.5 rounded-md',
-  md: 'px-[14px] py-[10px] text-[13px] gap-2 rounded-lg',
-  lg: 'px-5 py-3 text-sm gap-2.5 rounded-lg',
+  sm: 'px-3 py-1.5 text-xs gap-1.5 rounded-[2px]',
+  md: 'px-[13px] py-[9px] text-[13px] gap-2 rounded-[2px]',
+  lg: 'px-5 py-3 text-sm gap-2.5 rounded-[2px]',
 };
 
 function Spinner({ size }: { size: ButtonSize }) {
@@ -101,7 +101,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         disabled={isDisabled}
         onClick={handleClick}
         className={[
-          'inline-flex items-center justify-center font-semibold transition-colors duration-150 outline-none',
+          'inline-flex items-center justify-center font-medium transition-colors duration-150 outline-none',
           'disabled:opacity-50 disabled:cursor-not-allowed',
           variantClasses[variant],
           sizeClasses[size],

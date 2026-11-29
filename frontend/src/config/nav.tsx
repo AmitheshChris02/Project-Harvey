@@ -109,7 +109,6 @@ const invoicesToReview = (): NavItem => ({
   to: '/invoices/review',
   label: 'Invoices to Review',
   icon: <ClipboardList size={17} />,
-  requiredPermission: 'acknowledge',
 });
 
 const validationQueue = (): NavItem => ({
@@ -177,6 +176,8 @@ export const NAV_ITEMS_BY_ROLE: Record<Role, NavItem[]> = {
   OBLIGOR: [
     dashboard(),
     invoicesToReview(),
+    marketplace(),
+    portfolio(),
     transactions(),
     notifications(),
     orgProfile(),
@@ -185,6 +186,9 @@ export const NAV_ITEMS_BY_ROLE: Record<Role, NavItem[]> = {
   CITI_OPERATIONS: [
     dashboard(),
     validationQueue(),
+    directOffers(),
+    marketplace(),
+    portfolio('Portfolio / Holdings'),
     settlement(),
     custody(),
     transactions(),

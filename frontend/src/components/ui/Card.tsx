@@ -12,6 +12,10 @@ const paddingClasses: Record<NonNullable<CardProps["padding"]>, string> = {
   lg: "p-6",
 };
 
+/**
+ * A sheet of paper: hairline edge, square corners, no elevation.
+ * Elevation is not part of the identity — rules and ink are.
+ */
 export const Card: React.FC<CardProps> = ({
   padding = "md",
   className = "",
@@ -20,7 +24,7 @@ export const Card: React.FC<CardProps> = ({
   return (
     <div
       className={[
-        "bg-white border border-slate-200 rounded-xl shadow-soft",
+        "bg-white border border-rule rounded-[2px]",
         paddingClasses[padding],
         className,
       ]

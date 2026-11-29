@@ -23,7 +23,9 @@ export async function queueVerification(scope: SubmissionScope, user: Authentica
   const row = await findSubmission(scope, id);
   if (!row) throw new SubmissionError(404, 'SUBMISSION_NOT_FOUND', 'Submission not found');
   const draft = invoiceDraftSchema.parse(row.draftFields ?? {});
-  if (!row.documents[0] || reviewDraft(draft).length || !['tata', 'tata motors'].includes(draft.payerName!.toLowerCase())) {
+  const normalizedPayer = (draft.payerName ?? '').toLowerCase().trim();
+  const isTata = ['tata', 'tata motors', 'tata motors ltd', 'tata motors limited'].includes(normalizedPayer) || normalizedPayer.startsWith('tata');
+  if (!row.documents[0] || reviewDraft(draft).length || !isTata) {
     throw new SubmissionError(422, 'INVALID_REVIEWED_DRAFT', 'Complete the invoice fields and select Tata as the demo payer');
   }
   const versionId = randomUUID();

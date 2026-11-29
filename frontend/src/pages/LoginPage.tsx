@@ -1,5 +1,136 @@
-import { Navigate, Link } from 'react-router-dom';
-import { Landmark } from 'lucide-react';
+import { useState } from 'react';
+import { Link, Navigate } from 'react-router-dom';
 import LoginForm from '../features/auth/LoginForm';
 import { useAuth } from '../contexts/AuthContext';
-export default function LoginPage() { const { user, token, isReady } = useAuth(); if (isReady === false) return null; if (user && token) return <Navigate to="/dashboard" replace />; return <main className="min-h-screen bg-slate-50 flex items-center justify-center p-6"><section className="w-full max-w-md card p-6"><div className="text-center mb-6"><Landmark className="mx-auto text-[#0F2A4A]" /><h1 className="mt-2 text-xl font-bold text-[#0F2A4A]">Welcome back</h1><p className="text-sm text-slate-500">Sign in to your workspace</p></div><LoginForm /><p className="mt-5 text-center text-xs text-slate-500">New here? <Link className="text-teal-700 font-semibold" to="/signup">Create an account</Link></p></section></main>; }
+
+const DEMO_PASSWORD = 'Harvey@123';
+
+/** Seeded accounts from the demo (npm run seed:demo). Choosing one fills the slip. */
+const DEMO_IDENTITIES = [
+  { org: 'SteelCo Pvt Ltd', role: 'Originator', email: 'steelco@harvey.demo' },
+  { org: 'Tata Motors Ltd', role: 'Obligor', email: 'tata@harvey.demo' },
+  { org: 'Citibank Operations', role: 'Citi Operations', email: 'citi@harvey.demo' },
+];
+
+/** One receivable, from registration to settlement. */
+const CHAIN = [
+  {
+    ref: 'INV-2026-0143',
+    parties: 'SteelCo to Tata Motors',
+    amount: '₹72,50,000',
+    date: '04 Nov 2026',
+    stamp: 'Registered',
+    tone: 'neutral',
+    hash: '0x7d4c…9f3a',
+  },
+  {
+    ref: 'Endorsement',
+    parties: 'SteelCo to Priya Capital',
+    amount: '₹70,00,000',
+    date: '12 Nov 2026',
+    stamp: 'Verified',
+    tone: '',
+    hash: '0x2a91…c04e',
+  },
+  {
+    ref: 'Settlement',
+    parties: 'Priya Capital holds title',
+    amount: '₹70,00,000',
+    date: '12 Nov 2026',
+    stamp: 'Settled',
+    tone: '',
+    hash: '0x9e13…7b62',
+  },
+];
+
+export default function LoginPage() {
+  const { user, token, isReady } = useAuth();
+  const [prefill, setPrefill] = useState<{ email: string; password: string } | undefined>();
+
+  if (isReady === false) return null;
+  if (user && token) return <Navigate to="/dashboard" replace />;
+
+  return (
+    <main className="login">
+      <section className="login-main">
+        <div className="login-brand">
+          <span className="login-wordmark">Harvey</span>
+          <span className="login-tagline">Trusted asset &amp; settlement rail</span>
+        </div>
+
+        <div className="login-hero">
+          <h1>
+            Who holds what,
+            <br />
+            and since when.
+          </h1>
+          <p className="login-lede">
+            Harvey records trade receivables and municipal bonds on a permissioned ledger.
+            Ownership becomes a matter of record instead of a matter of reconciliation.
+          </p>
+
+          <div className="chain" aria-label="Example chain of title">
+            {CHAIN.map((entry) => (
+              <div className="chain-entry" key={entry.ref}>
+                <span className="chain-hash">{entry.hash}</span>
+                <div className="chain-body">
+                  <div className="chain-top">
+                    <span className="chain-ref">{entry.ref}</span>
+                    <span className={`stamp ${entry.tone}`}>{entry.stamp}</span>
+                  </div>
+                  <div className="chain-parties">{entry.parties}</div>
+                  <div className="chain-foot">
+                    <span className="chain-amount">{entry.amount}</span>
+                    <span className="chain-date">{entry.date}</span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="chain-caption">
+            Chain of title for INV-2026-0143, as recorded on the demo network.
+          </p>
+        </div>
+      </section>
+
+      <aside className="login-slip">
+        <div className="slip-inner">
+          <div className="slip-head">
+            <h2>Sign in to your workspace</h2>
+            <p>Your role decides which workspace opens and what you can act on.</p>
+          </div>
+
+          <nav className="segmented" aria-label="Authentication">
+            <Link to="/login" aria-current="page">
+              Sign in
+            </Link>
+            <Link to="/signup">Create account</Link>
+          </nav>
+
+          <LoginForm key={prefill?.email ?? 'blank'} prefill={prefill} />
+
+          <div className="slip-demo">
+            <span className="eyebrow">Demo identities</span>
+            <div className="demo-grid">
+              {DEMO_IDENTITIES.map((identity) => (
+                <button
+                  key={identity.email}
+                  type="button"
+                  className="demo-chip"
+                  onClick={() => setPrefill({ email: identity.email, password: DEMO_PASSWORD })}
+                  title={`Fill in ${identity.email}`}
+                >
+                  <b>{identity.org}</b>
+                  <span>{identity.role}</span>
+                </button>
+              ))}
+            </div>
+            <p className="slip-foot">
+              Click an identity to fill the form. Seeded accounts share the password {DEMO_PASSWORD}.
+            </p>
+          </div>
+        </div>
+      </aside>
+    </main>
+  );
+}

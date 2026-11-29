@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { login, me } from '../controllers/auth.controller';
+import { login, me, register } from '../controllers/auth.controller';
 import { authenticate } from '../middleware/authentication';
 import prisma from '../config/prisma';
 import type { AuthenticatedUser } from '../types';
@@ -7,6 +7,7 @@ import type { AuthenticatedUser } from '../types';
 const router = Router();
 
 router.post('/auth/login', login);
+router.post('/auth/register', register);
 router.get('/me', authenticate, me);
 router.get('/me/workspaces', authenticate, (req, res) => { res.json({ workspaces: (req as any).user?.allowedWorkspaces ?? [] }); });
 router.get('/me/permissions', authenticate, (req, res) => { res.json({ permissions: (req as any).user?.permissions ?? [] }); });

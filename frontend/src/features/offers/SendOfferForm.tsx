@@ -1,5 +1,54 @@
 import { useState } from 'react';
-import { Button, Input } from '../../components/ui';
+import { Button, Input, Select } from '../../components/ui';
 import { api } from '../../services/api-client';
-import { useAuth } from '../../contexts/AuthContext';
-export default function SendOfferForm({ invoiceAssetId = 'INV-2026-0142', maxUnits = 100 }: { invoiceAssetId?: string; maxUnits?: number }) { const { user } = useAuth(); const [query, setQuery] = useState(''); const [orgs, setOrgs] = useState<any[]>([]); const [receiver, setReceiver] = useState<any>(); const [units, setUnits] = useState(1); const [price, setPrice] = useState(0); const [message, setMessage] = useState(''); const search = async (value: string) => { setQuery(value); setReceiver(undefined); setOrgs(value.length >= 2 ? await api.searchOrgs(value) as any[] : []); }; const submit = async () => { if (!receiver || units < 1 || units > maxUnits || price <= 0) return setMessage('Choose an organization and enter valid units and unit price.'); await api.createDirectOffer(invoiceAssetId, user?.organizationId ?? 'steelco', receiver.orgId, { proposingParty: 'ORIGINATOR', units, unitPrice: price, totalDealValue: units * price }); setMessage('Offer sent successfully.'); }; return <div className="space-y-3"><Input label="Search organization" value={query} onChange={e => search(e.target.value)} hint="Enter at least two characters" />{orgs.map(org => <button type="button" key={org.orgId} onClick={() => { setReceiver(org); setOrgs([]); setQuery(org.name); }} className="block w-full text-left rounded border p-3 text-sm hover:bg-slate-50">{org.name} · {org.verificationStatus}</button>)}<div className="grid gap-3 sm:grid-cols-2"><Input label="Units" type="number" min={1} max={maxUnits} value={units} onChange={e => setUnits(Number(e.target.value))} /><Input label="Unit price" type="number" min={1} value={price} onChange={e => setPrice(Number(e.target.value))} /></div><p className="text-sm text-slate-500">Total deal value: ₹{(units * price).toLocaleString('en-IN')}</p>{message && <p className="text-sm text-teal-700">{message}</p>}<Button onClick={submit}>Send offer</Button></div>; }
+
+export default function SendOfferForm({ assetId, ledgerVersion }: { assetId: string; ledgerVersion: string }) {
+  const [route, setRoute] = useState<'PUBLIC' | 'DIRECT' | 'ALL_INSTITUTIONS'>('ALL_INSTITUTIONS');
+  const [totalUnits, setTotalUnits] = useState('1');
+  const [offeredUnits, setOfferedUnits] = useState('1');
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const expiresAt = new Date(Date.now() + 3 * 24 * 3600_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+  const submit = async () => {
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const body: Record<string, unknown> = { route, expiresAt, expectedLedgerVersion: ledgerVersion };
+      if (route === 'PUBLIC') { body.totalUnits = totalUnits; body.offeredUnits = offeredUnits; }
+      await api.createFinancingRequest(assetId, body);
+      setMessage('Financing request created successfully.');
+    } catch (e: any) {
+      setError(e.message ?? 'Failed to create financing request');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <Select
+        label="Route"
+        value={route}
+        onChange={(e) => setRoute(e.target.value as typeof route)}
+        options={[
+          { value: 'ALL_INSTITUTIONS', label: 'All institutions (shared board)' },
+          { value: 'DIRECT', label: 'Direct (named institution)' },
+          { value: 'PUBLIC', label: 'Public marketplace' },
+        ]}
+      />
+      {route === 'PUBLIC' && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Input label="Total units" type="number" min={1} value={totalUnits} onChange={(e) => setTotalUnits(e.target.value)} />
+          <Input label="Offered units" type="number" min={1} value={offeredUnits} onChange={(e) => setOfferedUnits(e.target.value)} />
+        </div>
+      )}
+      {message && <p className="text-sm text-teal-700">{message}</p>}
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      <Button onClick={submit} disabled={busy}>Create financing request</Button>
+    </div>
+  );
+}

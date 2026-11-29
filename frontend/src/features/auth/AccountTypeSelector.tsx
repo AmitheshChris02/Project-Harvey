@@ -90,51 +90,51 @@ export const AccountTypeSelector: React.FC<AccountTypeSelectorProps> = ({
             }}
             className={[
               // base layout
-              'flex flex-col items-center gap-4 rounded-xl border-2 p-6 cursor-pointer',
+              'flex flex-col items-start gap-3 rounded-[2px] border p-5 cursor-pointer',
               'transition-colors duration-150 outline-none',
-              'focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-teal',
+              'focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-passbook',
               // selected vs unselected state
               isSelected
-                ? 'border-teal bg-teal/5'
-                : 'border-slate-200 bg-white hover:border-teal/50 hover:bg-slate-50',
+                ? 'border-passbook bg-passbook-pale'
+                : 'border-rule bg-white hover:border-slate-400',
             ]
               .filter(Boolean)
               .join(' ')}
           >
-            {/* Icon circle */}
+            {/* Icon tile */}
             <div
               className={[
-                'flex h-14 w-14 items-center justify-center rounded-full',
+                'flex h-10 w-10 items-center justify-center rounded-[2px] border',
                 isSelected
-                  ? 'bg-teal/10 text-teal'
-                  : 'bg-slate-100 text-slate-500',
+                  ? 'border-passbook bg-white text-passbook'
+                  : 'border-rule bg-paper text-slate-500',
               ].join(' ')}
               aria-hidden="true"
             >
-              <Icon size={28} strokeWidth={1.75} />
+              <Icon size={20} strokeWidth={1.75} />
             </div>
 
             {/* Text block */}
-            <div className="text-center">
+            <div>
               <p
                 className={[
-                  'text-base font-semibold',
-                  isSelected ? 'text-teal' : 'text-navy',
+                  'text-[15px] font-semibold tracking-tight',
+                  isSelected ? 'text-passbook' : 'text-ink',
                 ].join(' ')}
               >
                 {label}
               </p>
-              <p className="mt-1 text-sm leading-snug text-slate-500">
+              <p className="mt-1 text-xs leading-snug text-slate-500">
                 {description}
               </p>
             </div>
 
-            {/* Selection indicator dot */}
+            {/* Selection indicator */}
             <span
               className={[
-                'mt-auto h-4 w-4 rounded-full border-2 transition-colors duration-150',
+                'mt-auto h-3.5 w-3.5 rounded-[2px] border transition-colors duration-150',
                 isSelected
-                  ? 'border-teal bg-teal'
+                  ? 'border-passbook bg-passbook'
                   : 'border-slate-300 bg-white',
               ].join(' ')}
               aria-hidden="true"
