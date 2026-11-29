@@ -370,6 +370,21 @@ model ValuationRecord {
   ledgerTxId  String
   recordedAt  DateTime           @db.Timestamptz(3)
   decision    ValuationDecision?
+  minUnits       BigInt?
+  maxUnits       BigInt?
+  unitPriceMinor BigInt?
+  bondTerms      BondValuationTerms?
+
+  @@id([assetId, valuationId])
+}
+
+model BondValuationTerms {
+  assetId           String
+  valuationId       String
+  projectValueMinor BigInt
+  annualCouponBps   Int
+  paymentsPerYear   Int             @db.SmallInt
+  valuation         ValuationRecord @relation(fields: [assetId, valuationId], references: [assetId, valuationId])
 
   @@id([assetId, valuationId])
 }

@@ -1,20 +1,41 @@
 import 'dotenv/config';
 import { setTimeout as delay } from 'node:timers/promises';
 import prisma from '../config/prisma';
-import { claimExtraction } from '../repositories/outbox.repository';
+import { claimInvoiceJob } from '../repositories/outbox.repository';
+import { closeGateway } from '../integrations/drunix/gateway';
 import { runExtraction } from './extract';
+import { registerInvoice, verifyInvoice } from './register-invoice';
+
+const handlers = {
+  EXTRACT_INVOICE: runExtraction,
+  VERIFY_INVOICE: verifyInvoice,
+  REGISTER_INVOICE: registerInvoice,
+};
 
 let stopping = false;
 process.once('SIGINT', () => { stopping = true; });
 process.once('SIGTERM', () => { stopping = true; });
 
 async function main() {
-  console.log('Invoice extraction worker ready');
+  console.log('Invoice workflow worker ready');
   while (!stopping) {
     try {
-      const job = await claimExtraction();
-      if (job) await runExtraction(job);
-      else await delay(1000);
+      const job = await claimInvoiceJob();
+      if (!job) {
+        await delay(1000);
+        continue;
+      }
+      try {
+        await handlers[job.jobType as keyof typeof handlers](job);
+      } catch (error) {
+        console.error('Invoice job will be checked again', job.id, error instanceof Error ? error.message : error);
+        await prisma.outboxMessage.updateMany({
+          where: { id: job.id, leaseToken: job.leaseToken, status: 'PROCESSING' },
+          data: { status: 'PENDING', leaseToken: null, leaseUntil: null,
+            nextAttemptAt: new Date(Date.now() + Math.min(job.attempts * 5000, 60000)),
+            lastErrorCode: 'RECONCILIATION_REQUIRED' },
+        });
+      }
     } catch (error) {
       console.error('Invoice extraction worker failed to complete the current job', error);
       await delay(2000);
@@ -22,4 +43,7 @@ async function main() {
   }
 }
 
-void main().finally(() => prisma.$disconnect());
+void main().finally(async () => {
+  await closeGateway();
+  await prisma.$disconnect();
+});

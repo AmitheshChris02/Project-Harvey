@@ -3,6 +3,7 @@ package contract
 import (
 	"encoding/json"
 	"errors"
+	"strconv"
 	"time"
 	"trustedasset/engine"
 	"trustedasset/model"
@@ -131,6 +132,13 @@ func (c *GovernanceContract) AssignPaymentSchedule(ctx Context, req ScheduleAssi
 	}
 	if a == nil || a.Schedule != nil {
 		return errors.New("ERR_SCHEDULE_ALREADY_SET_OR_ASSET_MISSING")
+	}
+	definition, err := readControl[model.Definition](ctx, "DEFVERSION", a.AssetTypeCode, strconv.Itoa(a.DefinitionVersion))
+	if err != nil {
+		return err
+	}
+	if definition != nil && definition.Workflow != nil && definition.Workflow.RequireCouponTerms {
+		return errors.New("ERR_SCHEDULE_REQUIRES_VALUATION")
 	}
 	if err := engine.ValidateSchedule(req.Schedule, *a); err != nil {
 		return err

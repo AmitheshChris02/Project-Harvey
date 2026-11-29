@@ -27,7 +27,7 @@ func validateDefinition(ctx Context, definition model.Definition) error {
 	if minErr != nil || maxErr != nil || minimum > maximum || workflow.CustodianOrgID == "" ||
 		workflow.CustodianKeyID == "" ||
 		(workflow.UnitSupplyRule != model.SupplyAtOffering && workflow.UnitSupplyRule != model.SupplyAtRegistration) ||
-		(workflow.UnitSupplyRule == model.SupplyAtOffering && workflow.ValuationKeyID == "") {
+		((workflow.UnitSupplyRule == model.SupplyAtOffering || workflow.RequireCouponTerms) && workflow.ValuationKeyID == "") {
 		return errors.New("ERR_UNSUPPORTED_WORKFLOW")
 	}
 	if _, err := admittedParticipant(ctx, workflow.CustodianOrgID); err != nil {

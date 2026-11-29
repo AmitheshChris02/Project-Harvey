@@ -1,6 +1,7 @@
 node_modules
 dist
 .env
+.drunix-identities.json
 *.pem
 *.key
 .private-documents/

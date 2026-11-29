@@ -171,7 +171,13 @@ func TestSharedRegistrationThroughOffering(t *testing.T) {
 			if workflow.ValuationKeyID != "" {
 				valuationID = "valuation-1"
 				valuation := model.AnchorValuationRequest{AssetOperation: op("value"), ValuationID: valuationID,
-					CustodianAttestationID: "check", AmountMinor: "95000", Currency: "INR"}
+					CustodianAttestationID: "check", AmountMinor: "95000", Currency: "INR",
+					MinUnits: "1", MaxUnits: "100", UnitPriceMinor: "950"}
+				atFaceValue := valuation
+				atFaceValue.AmountMinor = req.FaceValueMinor
+				f.approve("AnchorValuation", "valuation", atFaceValue)
+				_, err = f.asset.AnchorValuation(&f.ctx, atFaceValue)
+				checkErrorContains(t, err, "ERR_INVALID_VALUATION")
 				f.approve("AnchorValuation", "valuation", valuation)
 				result, err = f.asset.AnchorValuation(&f.ctx, valuation)
 				checkNoError(t, err)
@@ -182,6 +188,13 @@ func TestSharedRegistrationThroughOffering(t *testing.T) {
 			}
 			open := model.OpenOfferingRequest{AssetOperation: op("open"), OfferingID: "offer", ValuationID: valuationID,
 				Mode: "PUBLIC", TotalUnits: "100", OfferedUnits: "30", ClosesAt: "2026-06-01T00:00:00Z"}
+			if valuationID != "" {
+				tooManyUnits := open
+				tooManyUnits.TotalUnits = "125"
+				f.approve("OpenOffering", "owner", tooManyUnits)
+				_, err = f.asset.OpenOffering(&f.ctx, tooManyUnits)
+				checkErrorContains(t, err, "ERR_INVALID_VALUED_SUPPLY")
+			}
 			f.approve("OpenOffering", "owner", open)
 			result, err = f.asset.OpenOffering(&f.ctx, open)
 			checkNoError(t, err)

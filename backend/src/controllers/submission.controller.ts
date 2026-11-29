@@ -8,6 +8,7 @@ import {
 } from '../services/submission.service';
 import type { AuthenticatedUser } from '../types';
 import { updateDraftSchema } from '../validators/submission.validator';
+import { attestRegistration, createRegistrationChallenge, queueVerification } from '../services/registration.service';
 
 const maxFileBytes = 10 * 1024 * 1024;
 
@@ -126,7 +127,44 @@ function submissionId(req: Request): string {
   return id.data;
 }
 
+const revisionInput = z.object({ expectedRevision: z.number().int().positive() }).strict();
+const challengeInput = revisionInput.extend({ keyId: z.string().min(1) });
+const approvalInput = z.object({
+  challengeId: uuid, keyId: z.string().min(1),
+  signatureBase64: z.string().regex(/^[A-Za-z0-9+/]{86}==$/).optional(), demo: z.literal(true).optional(),
+}).strict().refine((value) => Boolean(value.signatureBase64) !== Boolean(value.demo));
+
+export async function verify(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = actor(req);
+    const scope = await originatorScope(user);
+    const body = revisionInput.parse(req.body);
+    res.status(202).json(await queueVerification(scope, user, submissionId(req), body.expectedRevision));
+  } catch (error) { handle(error, res, next); }
+}
+
+export async function challenge(req: Request, res: Response, next: NextFunction) {
+  try {
+    const scope = await originatorScope(actor(req));
+    const body = challengeInput.parse(req.body);
+    res.status(201).json(await createRegistrationChallenge(scope, submissionId(req), body.expectedRevision, body.keyId));
+  } catch (error) { handle(error, res, next); }
+}
+
+export async function attest(req: Request, res: Response, next: NextFunction) {
+  try {
+    const user = actor(req);
+    const scope = await originatorScope(user);
+    res.status(202).json(await attestRegistration(scope, user, submissionId(req), approvalInput.parse(req.body)));
+  } catch (error) { handle(error, res, next); }
+}
+
 export function handle(error: unknown, res: Response, next: NextFunction) {
+  if (error instanceof z.ZodError) {
+    res.status(422).json({ error: { code: 'INVALID_REQUEST', message: 'Check the request fields',
+      fieldIssues: error.issues.map((issue) => ({ field: issue.path.join('.'), code: issue.code })) } });
+    return;
+  }
   if (!(error instanceof SubmissionError)) return next(error);
   res.status(error.status).json({ error: { code: error.code, message: error.message } });
 }

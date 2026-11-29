@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import prisma from '../config/prisma';
 
 const include = {
+  versions: { select: { registeredAssetId: true }, orderBy: { version: 'desc' }, take: 1 },
   documents: {
     select: { id: true, fileName: true, contentType: true, sizeBytes: true, sha256: true },
     orderBy: { createdAt: 'asc' },

@@ -29,11 +29,22 @@ type RecordVerificationRequest struct {
 
 type AnchorValuationRequest struct {
 	AssetOperation
-	ValuationID            string `json:"valuationId"`
-	CustodianAttestationID string `json:"custodianAttestationId"`
-	AmountMinor            string `json:"amountMinor"`
-	Currency               string `json:"currency"`
-	CalculationHash        string `json:"calculationHash,omitempty" metadata:"calculationHash,optional"`
+	ValuationID            string       `json:"valuationId"`
+	CustodianAttestationID string       `json:"custodianAttestationId"`
+	AmountMinor            string       `json:"amountMinor"`
+	Currency               string       `json:"currency"`
+	MinUnits               string       `json:"minUnits"`
+	MaxUnits               string       `json:"maxUnits"`
+	UnitPriceMinor         string       `json:"unitPriceMinor"`
+	CalculationHash        string       `json:"calculationHash,omitempty" metadata:"calculationHash,optional"`
+	CouponTerms            *CouponTerms `json:"couponTerms,omitempty" metadata:"couponTerms,optional"`
+}
+
+type CouponTerms struct {
+	ProjectValueMinor string `json:"projectValueMinor"`
+	AnnualCouponBps   int32  `json:"annualCouponBps"`
+	PaymentsPerYear   int16  `json:"paymentsPerYear"`
+	CollectionAccount string `json:"collectionAccount"`
 }
 
 type RecordValuationDecisionRequest struct {

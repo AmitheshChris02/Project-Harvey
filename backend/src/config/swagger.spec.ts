@@ -1,3 +1,5 @@
+import { invoicePaths } from './swagger.invoices';
+
 export const swaggerSpec = {
   openapi: '3.0.3',
   info: {
@@ -88,16 +90,31 @@ export const swaggerSpec = {
   security: [{ bearerAuth: [] }],
   tags: [
     { name: 'Auth', description: 'Registration, login and current user profile' },
-    { name: 'Assets', description: 'Common asset registry — invoices and bonds' },
-    { name: 'Invoices', description: 'Invoice lifecycle — acknowledge, dispute, verify, purchase' },
-    { name: 'Bonds', description: 'Municipal bond issuance and unit management' },
-    { name: 'Marketplace', description: 'Secondary market listings and orders' },
+    { name: 'Invoices', description: 'PDF upload, draft review, verification, signing, and ledger registration' },
+    { name: 'Assets', description: 'Track registered assets by asset ID' },
     { name: 'Transactions', description: 'Business transaction history and receipts' },
-    { name: 'Settlements', description: 'DvP settlement workflow management' },
     { name: 'Citi Operations', description: 'Verification, custody, servicing and reconciliation — Citi ops only' },
     { name: 'Governance', description: 'Network oversight, audit and compliance — NPCI admin and regulator only' },
   ],
   paths: {
+    ...invoicePaths,
+    '/api/assets/{id}': {
+      get: {
+        tags: ['Assets'],
+        summary: 'Read the latest confirmed asset state in Harvey',
+        description: 'Requires assets:read. Use the registered asset ID from the submission or payer list.',
+        parameters: [{
+          name: 'id', in: 'path', required: true,
+          schema: { type: 'string' }, example: 'invoice-28c0f42f-7f1f-4e3e-a0e5-e36e234fae40',
+        }],
+        responses: {
+          200: { description: 'Registered asset details, including ledgerState, ledgerVersion and ledgerTxId' },
+          401: { description: 'Bearer token missing or invalid' },
+          403: { description: 'Caller lacks assets:read' },
+          404: { description: 'Asset not found in the configured channel' },
+        },
+      },
+    },
     // ── Auth ──────────────────────────────────────────────────────────────
     '/api/auth/register': {
       post: {

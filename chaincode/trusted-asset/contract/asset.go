@@ -94,6 +94,9 @@ func (c *AssetContract) RegisterAsset(ctx Context, req model.RegisterAssetReques
 		LedgerVersion: "1", CreatedBy: caller, CreatedAtTx: timestamp.AsTime().Format(time.RFC3339Nano),
 	}
 	asset.Schedule = statement.Schedule
+	if definition.Workflow != nil && definition.Workflow.RequireCouponTerms && asset.Schedule != nil {
+		return nil, errors.New("ERR_SCHEDULE_REQUIRES_VALUATION")
+	}
 	if asset.Schedule != nil {
 		if err := engine.ValidateSchedule(*asset.Schedule, asset); err != nil {
 			return nil, err

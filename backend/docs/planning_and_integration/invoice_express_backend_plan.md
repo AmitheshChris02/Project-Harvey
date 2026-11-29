@@ -4,9 +4,13 @@ Implementation draft for the backend, frontend and chaincode teams. Follow Steel
 
 ## Scope and current implementation
 
-The local Drunix deployment has committed and returned a signed synthetic invoice through both organizations. Express currently mounts auth, transactions, operations and governance routes. The Gateway and workflow integrations still need implementation. The unified Prisma migration has been applied to the local PostgreSQL database.
+The unified Prisma migration has been applied to the local PostgreSQL database. Express implements PDF intake and extraction, draft review, fixture verification, the signing challenge, registration through the Drunix Gateway interface, and submission updates through SSE. Registration stores the business operation and ledger attempt in the unified schema. Express projects the asset after a valid commit or a matching ledger receipt. An unknown outcome stays pending reconciliation against the original operation.
 
-Schema migration creates tables. A separate development seed will set up the agreed demo accounts and map organizations to enrolled Drunix participants. Update the current seed to the demo set below. Disable public signup for the demo because the current handler accepts a caller-supplied role. KYC and OTP enrollment will be planned separately.
+A synthetic invoice passed the Express-to-Drunix smoke test against the local network and PostgreSQL. The test also exercised unsupported uploads, duplicate PDFs, access from another account, invalid draft data and stale draft revisions. Concurrent financing and the later lifecycle steps require separate integration tests.
+
+The old-schema implementation is a reference for the remaining ports. Tata acknowledgement, Citi verification and valuation, SteelCo's valuation decision, offerings, holdings, buyer consent, delivery-versus-payment, maturity and payout still need to be integrated with the unified schema. The old branch exercised invoice and municipal bond workflows with the emulator. Verify the remaining operations and their organization-specific permissions against the live network as they are ported. Municipal bond intake needs its own Express routes and can use the same generic ledger operations.
+
+Schema migration creates tables. The development seed sets up demo accounts and maps organizations to Drunix participant IDs. The external verification adapter uses synthetic fixture data. Live provider integration, KYC and OTP enrollment remain separate work.
 
 | Identity | Demo authority |
 | --- | --- |

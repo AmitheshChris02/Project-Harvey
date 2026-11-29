@@ -29,13 +29,19 @@ export async function originatorScope(user: AuthenticatedUser): Promise<Submissi
 
 export function submissionView(row: Submission) {
   const statusUrl = `/api/invoices/submissions/${row.id}`;
-  const editable = ['REVIEW_REQUIRED', 'READY_FOR_REVIEW', 'EXTRACTION_FAILED'].includes(row.status);
+  const actions = [];
+  if (['REVIEW_REQUIRED', 'READY_FOR_REVIEW', 'EXTRACTION_FAILED'].includes(row.status)) {
+    actions.push({ code: 'EDIT_DRAFT', method: 'PATCH', href: `${statusUrl}/draft` });
+  }
+  if (row.status === 'READY_FOR_REVIEW') actions.push({ code: 'VERIFY', method: 'POST', href: `${statusUrl}/verify` });
+  if (row.status === 'AWAITING_SIGNATURE') actions.push({ code: 'SIGN', method: 'POST', href: `${statusUrl}/challenges` });
   return {
     id: row.id, status: row.status, revision: row.revision, statusUrl,
     eventsUrl: '/api/workflow-events',
     draftFields: row.draftFields, reviewIssues: row.reviewIssues,
     documents: row.documents.map((document) => ({ ...document, sizeBytes: document.sizeBytes.toString() })),
-    allowedActions: editable ? [{ code: 'EDIT_DRAFT', method: 'PATCH', href: `${statusUrl}/draft` }] : [],
+    assetId: row.versions[0]?.registeredAssetId ?? null,
+    allowedActions: actions,
   };
 }
 

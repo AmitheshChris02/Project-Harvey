@@ -11,6 +11,7 @@ type Definition struct {
 }
 
 type Workflow struct {
+	RequireCouponTerms          bool   `json:"requireCouponTerms,omitempty" metadata:"requireCouponTerms,optional"`
 	RequirePayerAcknowledgement bool   `json:"requirePayerAcknowledgement"`
 	CustodianOrgID              string `json:"custodianOrgId"`
 	CustodianKeyID              string `json:"custodianKeyId"`

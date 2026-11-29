@@ -105,6 +105,22 @@ func (c *AssetContract) OpenOffering(ctx Context, req model.OpenOfferingRequest)
 }
 
 func offeringPrice(action *assetAction, req model.OpenOfferingRequest, total, offered int64) (string, error) {
+	var valuation *model.AssetDecision[model.AnchorValuationRequest]
+	if action.asset.ValuationID != "" {
+		var err error
+		valuation, err = readControl[model.AssetDecision[model.AnchorValuationRequest]](action.ctx, "VALUATION", req.AssetID)
+		if err != nil {
+			return "", err
+		}
+		if valuation == nil || valuation.Request.ValuationID != req.ValuationID {
+			return "", errors.New("ERR_INVALID_VALUATION")
+		}
+		minimum, minErr := engine.ParseQuantity(valuation.Request.MinUnits, 1)
+		maximum, maxErr := engine.ParseQuantity(valuation.Request.MaxUnits, 1)
+		if minErr != nil || maxErr != nil || total < minimum || total > maximum {
+			return "", errors.New("ERR_INVALID_VALUED_SUPPLY")
+		}
+	}
 	switch req.Mode {
 	case "SINGLE":
 		if offered != total || req.InviteeID == "" || req.InviteeID == action.asset.OriginatorOrgID {
@@ -118,6 +134,9 @@ func offeringPrice(action *assetAction, req model.OpenOfferingRequest, total, of
 	default:
 		return "", errors.New("ERR_UNSUPPORTED_OFFER_MODE")
 	}
+	if valuation != nil {
+		return valuation.Request.UnitPriceMinor, nil
+	}
 	if action.asset.FixedUnits != "" {
 		price, err := engine.ParseQuantity(action.asset.IssueUnitPriceMinor, 1)
 		if err != nil || price > math.MaxInt64/offered {
@@ -125,14 +144,7 @@ func offeringPrice(action *assetAction, req model.OpenOfferingRequest, total, of
 		}
 		return action.asset.IssueUnitPriceMinor, nil
 	}
-	valuation, err := readControl[model.AssetDecision[model.AnchorValuationRequest]](action.ctx, "VALUATION", req.AssetID)
-	if err != nil {
-		return "", err
-	}
-	if valuation == nil || valuation.Request.ValuationID != req.ValuationID {
-		return "", errors.New("ERR_INVALID_VALUATION")
-	}
-	return engine.ExactUnitAmount(valuation.Request.AmountMinor, total)
+	return "", errors.New("ERR_INVALID_VALUATION")
 }
 
 func (c *AssetContract) CloseOffering(ctx Context, req model.CloseOfferingRequest) (*model.WriteResult, error) {
