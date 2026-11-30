@@ -44,6 +44,7 @@ const marketplace = (): NavItem => ({
   label: 'Marketplace',
   icon: <ShoppingBag size={17} />,
   requiredPermission: 'explore',
+  end: false, // stays highlighted on /marketplace/:id, which has no nav item of its own
 });
 
 const portfolio = (label = 'Portfolio'): NavItem => ({
@@ -78,11 +79,10 @@ const orgProfile = (): NavItem => ({
   icon: <Building2 size={17} />,
 });
 
-const invoiceTokenization = (requiredPermission?: string): NavItem => ({
-  to: '/invoices/new',
-  label: 'Invoice Tokenization',
+const assetTokenization = (): NavItem => ({
+  to: '/assets/new',
+  label: 'Asset Tokenization',
   icon: <Receipt size={17} />,
-  ...(requiredPermission ? { requiredPermission } : {}),
 });
 
 const myInvoices = (): NavItem => ({
@@ -90,6 +90,12 @@ const myInvoices = (): NavItem => ({
   label: 'My Invoices',
   icon: <ClipboardList size={17} />,
   requiredPermission: 'requests',
+});
+
+const myBonds = (): NavItem => ({
+  to: '/bonds',
+  label: 'My Bonds',
+  icon: <Landmark size={17} />,
 });
 
 const validationTracker = (): NavItem => ({
@@ -102,6 +108,7 @@ const directOffers = (requiredPermission?: string): NavItem => ({
   to: '/offers',
   label: 'Direct Offers',
   icon: <Send size={17} />,
+  end: false, // stays highlighted on /offers/:id, which has no nav item of its own
   ...(requiredPermission ? { requiredPermission } : {}),
 });
 
@@ -109,6 +116,7 @@ const invoicesToReview = (): NavItem => ({
   to: '/invoices/review',
   label: 'Invoices to Review',
   icon: <ClipboardList size={17} />,
+  end: false, // stays highlighted on /invoices/review/:id, which has no nav item of its own
 });
 
 const validationQueue = (): NavItem => ({
@@ -162,7 +170,7 @@ export const NAV_ITEMS_BY_ROLE: Record<Role, NavItem[]> = {
 
   ORIGINATOR: [
     dashboard(),
-    invoiceTokenization('originate-invoice'),
+    assetTokenization(),
     myInvoices(),
     validationTracker(),
     directOffers(),
@@ -220,8 +228,8 @@ export const NAV_ITEMS_BY_ROLE: Record<Role, NavItem[]> = {
 
   MUNICIPAL_ISSUER: [
     dashboard(),
-    invoiceTokenization('originate-bond'),
-    myInvoices(),
+    assetTokenization(),
+    myBonds(),
     marketplace(),
     portfolio(),
     transactions(),
@@ -232,8 +240,9 @@ export const NAV_ITEMS_BY_ROLE: Record<Role, NavItem[]> = {
   NETWORK_ADMIN: [
     // Dashboard, All sections
     dashboard(),
-    invoiceTokenization('originate-invoice'),
+    assetTokenization(),
     myInvoices(),
+    myBonds(),
     validationTracker(),
     directOffers(),
     marketplace(),

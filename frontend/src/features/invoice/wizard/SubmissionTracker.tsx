@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Badge, Button, Card, ErrorState, Input, Modal, Skeleton } from '../../../components/ui';
 import { api } from '../../../services/api-client';
+import AssetLifecycle from './AssetLifecycle';
 
 const STATUS_LABEL: Record<string, string> = {
   UPLOADED: 'Uploaded — extracting fields…',
@@ -19,7 +20,7 @@ const STATUS_LABEL: Record<string, string> = {
 const POLL_STATUSES = new Set(['UPLOADED', 'EXTRACTING', 'VERIFYING', 'REGISTRATION_PENDING']);
 const TERMINAL = new Set(['REGISTERED', 'REGISTRATION_REJECTED', 'EXTRACTION_FAILED']);
 
-export default function SubmissionTracker({ submissionId }: { submissionId: string }) {
+export default function SubmissionTracker({ submissionId, onRegistered }: { submissionId: string; onRegistered?: () => void }) {
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -32,9 +33,13 @@ export default function SubmissionTracker({ submissionId }: { submissionId: stri
     payerName: 'Tata Motors',
     invoiceDate: '2026-11-01',
     dueDate: '2026-12-01',
-    amountMinor: '725000000', // ₹72.5 Lakhs
+    amountMinor: '7250000', // ₹72,50,000 — amounts are stored and entered as whole rupees
     currency: 'INR',
   });
+
+  // How long the submission has sat in its current processing state, to explain long waits.
+  const [pendingSince, setPendingSince] = useState<{ status: string; at: number } | null>(null);
+  const [now, setNow] = useState(() => Date.now());
 
   const query = useQuery({
     queryKey: ['submission', submissionId],
@@ -44,6 +49,16 @@ export default function SubmissionTracker({ submissionId }: { submissionId: stri
       return POLL_STATUSES.has(status) ? 2000 : false;
     },
   });
+
+  const currentStatus = query.data?.status ?? '';
+  useEffect(() => {
+    if (!POLL_STATUSES.has(currentStatus)) { setPendingSince(null); return; }
+    setPendingSince((prev) => (prev?.status === currentStatus ? prev : { status: currentStatus, at: Date.now() }));
+    const id = window.setInterval(() => setNow(Date.now()), 5000);
+    return () => window.clearInterval(id);
+  }, [currentStatus]);
+  useEffect(() => { if (currentStatus === 'REGISTERED') onRegistered?.(); }, [currentStatus, onRegistered]);
+  const waitingLong = pendingSince !== null && now - pendingSince.at > 45000;
 
   if (query.isLoading) return <Skeleton lines={4} />;
   if (query.isError || !query.data) return <ErrorState message="Could not load submission status." onRetry={() => query.refetch()} />;
@@ -77,7 +92,7 @@ export default function SubmissionTracker({ submissionId }: { submissionId: stri
         payerName: existing.payerName || 'Tata Motors Ltd',
         invoiceDate: existing.invoiceDate || '2026-11-01',
         dueDate: existing.dueDate || '2026-12-01',
-        amountMinor: existing.amountMinor || '725000000',
+        amountMinor: existing.amountMinor || '7250000',
         currency: 'INR',
       });
       setEditing(true);
@@ -137,6 +152,14 @@ export default function SubmissionTracker({ submissionId }: { submissionId: stri
           )}
         </div>
 
+        {waitingLong && (
+          <p className="text-sm text-amber-700">
+            {sub.status === 'REGISTRATION_PENDING'
+              ? 'The Drunix ledger has not confirmed this registration yet. The worker keeps retrying; if this persists, check that the Drunix orderer is up and has a Raft leader, and that the worker is running.'
+              : 'This is taking longer than usual. Make sure the backend worker (npm run worker) is running.'}
+          </p>
+        )}
+
         {error && <p className="text-sm text-red-600">{error}</p>}
       </Card>
 
@@ -180,13 +203,13 @@ export default function SubmissionTracker({ submissionId }: { submissionId: stri
             />
             <div className="sm:col-span-2">
               <Input
-                label="Amount (Minor units / Paise)"
+                label="Invoice Amount (₹)"
                 type="text"
                 value={draftFields.amountMinor}
                 onChange={(e) => setDraftFields({ ...draftFields, amountMinor: e.target.value })}
               />
               <p className="mt-1 text-xs text-slate-400">
-                e.g. 725000000 = ₹72,50,000.00
+                e.g. 7250000 = ₹72,50,000
               </p>
             </div>
           </div>
@@ -201,6 +224,10 @@ export default function SubmissionTracker({ submissionId }: { submissionId: stri
           </div>
         </div>
       </Modal>
+      {/* Keep showing the lifecycle once registered — including the distribution route once
+          chosen, Citi's valuation, and units sold — not just at the moment status is exactly
+          REGISTERED; it used to disappear the moment the submission progressed any further. */}
+      {sub.assetId && <div className="mt-6"><AssetLifecycle assetId={sub.assetId} /></div>}
     </>
   );
 }

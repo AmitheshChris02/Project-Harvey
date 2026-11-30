@@ -4,11 +4,11 @@ export const ROLE_PERMISSIONS: Record<AppRole, string[]> = {
   ORIGINATOR: [
     'overview', 'explore', 'originate-invoice', 'requests', 'portfolio', 'transactions', 'documents',
     'assets:read', 'assets:create', 'invoices:create', 'invoices:request-purchase', 'invoices:accept-offer',
-    'transactions:read', 'valuations:decide', 'financing:request',
+    'transactions:read', 'valuations:decide', 'financing:request', 'marketplace:read',
   ],
   OBLIGOR: [
     'overview', 'explore', 'requests', 'portfolio', 'transactions', 'documents',
-    'assets:read', 'invoices:acknowledge', 'invoices:dispute', 'transactions:read',
+    'assets:read', 'invoices:acknowledge', 'invoices:dispute', 'transactions:read', 'marketplace:read',
   ],
   BANK_FINANCIER: [
     'overview', 'explore', 'requests', 'portfolio', 'transactions', 'documents',
@@ -21,7 +21,7 @@ export const ROLE_PERMISSIONS: Record<AppRole, string[]> = {
   MUNICIPAL_ISSUER: [
     'overview', 'explore', 'originate-bond', 'portfolio', 'transactions', 'documents',
     'assets:read', 'assets:create', 'bonds:create', 'bonds:issue', 'bonds:read', 'transactions:read',
-    'valuations:decide', 'financing:request',
+    'valuations:decide', 'financing:request', 'marketplace:read',
   ],
   PUBLIC_INVESTOR: [
     'overview', 'explore', 'portfolio', 'transactions', 'documents',
@@ -49,7 +49,7 @@ export const ROLE_PERMISSIONS: Record<AppRole, string[]> = {
   ],
   VERIFIER: [
     'overview', 'explore', 'requests', 'transactions', 'documents',
-    'assets:read', 'invoices:verify', 'transactions:read',
+    'assets:read', 'invoices:verify', 'transactions:read', 'marketplace:read',
   ],
 };
 

@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, LogOut, Search } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { api } from '../../services/api-client';
 import NotificationBell from '../../features/notifications/NotificationBell';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -43,28 +45,19 @@ function initials(name: string): string {
     .join('');
 }
 
-// ── NotificationBell (placeholder) ───────────────────────────────────────────
+// ── NotificationBell ──────────────────────────────────────────────────────────
 
 function HeaderNotificationBell() {
   const nav = useNavigate();
-  return <NotificationBell unread={0} onClick={() => nav('/notifications')} />;
-  return (
-    <div className="relative">
-      <button
-        className="btn !p-2"
-        aria-label="Notifications, 0 unread"
-        type="button"
-        onClick={() => nav('/notifications')}
-      >
-        <NotificationBell />
-        {/* placeholder badge — will be replaced with live count in a future task */}
-        <span
-          className="absolute top-1 right-1 w-2 h-2 rounded-full bg-teal-500"
-          aria-hidden="true"
-        />
-      </button>
-    </div>
-  );
+  const { user } = useAuth();
+  const query = useQuery({
+    queryKey: ['notifications'],
+    queryFn: api.notifications,
+    enabled: Boolean(user),
+    refetchInterval: 30000,
+  });
+  const unread = query.data?.filter((n) => n.unread).length ?? 0;
+  return <NotificationBell unread={unread} onClick={() => nav('/notifications')} />;
 }
 
 // ── Breadcrumb ────────────────────────────────────────────────────────────────

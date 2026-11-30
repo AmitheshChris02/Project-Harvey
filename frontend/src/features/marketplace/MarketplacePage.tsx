@@ -1,12 +1,15 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Card, EmptyState, ErrorState, Input, Skeleton } from '../../components/ui';
 import { api } from '../../services/api-client';
 import { inr } from '../../utils/format';
 
 export default function MarketplacePage() {
-  const [query, setQuery] = useState('');
+  const [searchParams] = useSearchParams();
+  // Seeds the filter from the header's global search (?q=) — only on first load, so the user
+  // can still clear or change it here without the URL param fighting their typing.
+  const [query, setQuery] = useState(() => searchParams.get('q') ?? '');
   const [min, setMin] = useState('');
   const [max, setMax] = useState('');
 
@@ -19,7 +22,7 @@ export default function MarketplacePage() {
     const items = data.data?.items ?? [];
     return items.filter((l) => {
       const text = `${l.assetId} ${l.assetType} ${l.sellerParticipantId}`.toLowerCase();
-      const face = Number(l.faceValueMinor) / 100;
+      const face = Number(l.faceValueMinor);
       return (
         (query.length < 2 || text.includes(query.toLowerCase())) &&
         (!min || face >= Number(min)) &&
@@ -48,11 +51,16 @@ export default function MarketplacePage() {
                   {l.assetType} · {l.sellerParticipantId}
                 </p>
                 <div className="mt-4 flex justify-between">
-                  <strong>{inr(Number(l.faceValueMinor) / 100)}</strong>
+                  <strong>{inr(Number(l.faceValueMinor))}</strong>
                   <span className="text-xs text-teal-700">
-                    {l.availableUnits} units @ {l.unitPriceMinor ? inr(Number(l.unitPriceMinor) / 100) : '—'}
+                    {l.availableUnits} / {l.listedUnits} units @ {l.unitPriceMinor ? inr(Number(l.unitPriceMinor)) : '—'}
                   </span>
                 </div>
+                {l.unitPriceMinor && Number(l.totalUnits) > 0 && (
+                  <p className="mt-1 text-xs text-slate-500">
+                    Per unit: pay {inr(Number(l.unitPriceMinor))} → receive {inr(Number(l.faceValueMinor) / Number(l.totalUnits))} at maturity
+                  </p>
+                )}
                 <p className="mt-1 text-xs text-slate-400">Closes {new Date(l.closesAt).toLocaleDateString('en-IN')}</p>
               </Card>
             </Link>

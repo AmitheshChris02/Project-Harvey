@@ -17,7 +17,11 @@ export type SubmitOutcome =
   | { outcome: 'VALID'; txId: string; payload: Buffer }
   | { outcome: 'ENDORSEMENT_REJECTED'; txId?: string; code: string; message: string }
   | { outcome: 'INVALID'; txId: string; code: string; message: string }
-  | { outcome: 'UNKNOWN'; txId?: string; message: string };
+  /**
+   * `notOrdered` is set when the orderer refused the endorsed transaction (for example
+   * "no Raft leader"). Such a transaction can never commit, so it is safe to resubmit.
+   */
+  | { outcome: 'UNKNOWN'; txId?: string; message: string; notOrdered?: boolean };
 
 export type EvaluateOutcome = { ok: true; payload: Buffer } | { ok: false; code: string; message: string };
 

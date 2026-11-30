@@ -7,7 +7,13 @@ import { useAuth } from '../../contexts/AuthContext';
 import { inr } from '../../utils/format';
 import PurchaseWizard from '../purchase/PurchaseWizard';
 
-type DistributionChoice = 'PUBLIC' | 'DIRECT_CITI' | 'ALL_INSTITUTIONS' | 'ALL_THREE';
+const ROUTE_LABEL: Record<string, string> = {
+  PUBLIC: 'Public marketplace', DIRECT: 'A specific financial institution',
+  ALL_INSTITUTIONS: 'All institutions', CUSTODIAN: 'The custodian (Citi)',
+  ALL: 'Every channel (public + custodian + institutions)',
+};
+
+type DistributionChoice = 'PUBLIC' | 'DIRECT' | 'CUSTODIAN' | 'ALL';
 
 export default function InvoiceTokenDetail() {
   const { id = '' } = useParams();
@@ -16,11 +22,12 @@ export default function InvoiceTokenDetail() {
 
   const assetQ = useQuery({ queryKey: ['asset', id], queryFn: () => api.asset(id) });
   const detailQ = useQuery({ queryKey: ['invoice-details', id], queryFn: () => api.invoiceDetails(id) });
-  const listingsQ = useQuery({
-    queryKey: ['marketplace-listings'],
-    queryFn: () => api.listings(),
-    select: (d) => d.items.find((l) => l.assetId === id) ?? null,
-  });
+  // Only non-originator/counterparty roles (institutions, investors) need this — it 404s for
+  // them on purpose, so its failure is expected and silently ignored below.
+  const institutionsQ = useQuery({ queryKey: ['institutions'], queryFn: () => api.listInstitutions(), enabled: false });
+  // 404s for anyone who isn't a holder/party yet (e.g. a buyer who hasn't purchased units) —
+  // that's expected, so its failure is swallowed and the schedule card is simply omitted.
+  const paymentsQ = useQuery({ queryKey: ['asset-payments', id], queryFn: () => api.assetPayments(id), retry: false });
 
   const [acceptBusy, setAcceptBusy] = useState(false);
   const [acceptError, setAcceptError] = useState('');
@@ -28,19 +35,31 @@ export default function InvoiceTokenDetail() {
 
   // Distribution strategy selection
   const [selectedRoute, setSelectedRoute] = useState<DistributionChoice>('PUBLIC');
+  const [selectedInstitution, setSelectedInstitution] = useState('');
   const [distributeBusy, setDistributeBusy] = useState(false);
   const [distributeSuccess, setDistributeSuccess] = useState('');
   const [distributeError, setDistributeError] = useState('');
+  const [closeBusy, setCloseBusy] = useState(false);
+  const [closeError, setCloseError] = useState('');
 
-  if (assetQ.isLoading || detailQ.isLoading || listingsQ.isLoading) return <Skeleton lines={5} />;
+  if (assetQ.isLoading || detailQ.isLoading) return <Skeleton lines={5} />;
   if (assetQ.isError || !assetQ.data) return <ErrorState message="Asset could not be loaded." onRetry={() => assetQ.refetch()} />;
 
   const asset = assetQ.data;
   const detail = detailQ.data;
-  const listing = listingsQ.data;
+  // The financing/listing summary comes from the open asset endpoint (not /invoices/:id/details,
+  // which 404s for anyone who isn't the originator, the payer, or the custodian) so any eligible
+  // buyer can see a non-public listing's units-left and price too.
+  const financingRequest = asset.financingRequest;
+  // Earlier rounds on this invoice (e.g. closed to switch routes) — shown as their own
+  // "already sold" cards so that history doesn't disappear once a new round replaces it.
+  const pastRounds = asset.financingHistory?.slice(1) ?? [];
+  const listing = financingRequest?.listing ?? null;
 
-  const isOriginator = user?.role === 'ORIGINATOR' || user?.participantId === asset.originatorParticipantId;
-  const valuation = detail?.valuation;
+  const isOriginator = user?.role === 'ORIGINATOR' || user?.role === 'MUNICIPAL_ISSUER' || user?.role === 'NETWORK_ADMIN';
+  // detail?.valuation 404s for anyone who isn't the originator/payer/custodian — asset.valuation
+  // is open to any eligible buyer, so a buyer can still see a bond's coupon terms before buying.
+  const valuation = detail?.valuation ?? asset.valuation;
   const isAwaitingDecision = asset.ledgerState === 'AWAITING_VALUATION_DECISION';
   const alreadyDecided = valuation?.decision != null;
   const isValuationAccepted = valuation?.decision === 'ACCEPTED' || ['VALUATION_ACCEPTED', 'ELIGIBLE_FOR_OFFERING'].includes(asset.ledgerState);
@@ -83,6 +102,9 @@ export default function InvoiceTokenDetail() {
     }
   };
 
+  // Lazily load the institution picker only once the seller actually opens the "DIRECT" option.
+  const loadInstitutions = () => { if (!institutionsQ.data && !institutionsQ.isFetching) institutionsQ.refetch(); };
+
   const handleLaunchDistribution = async () => {
     setDistributeBusy(true);
     setDistributeError('');
@@ -93,27 +115,19 @@ export default function InvoiceTokenDetail() {
       const expiresAt = expiresDate.toISOString();
       const units = valuation?.maxUnits ? String(valuation.maxUnits) : '100';
 
-      if (selectedRoute === 'PUBLIC' || selectedRoute === 'ALL_THREE') {
+      if (selectedRoute === 'PUBLIC') {
         await api.createFinancingRequest(asset.assetId, {
-          route: 'PUBLIC',
-          expiresAt,
-          expectedLedgerVersion: asset.ledgerVersion,
-          totalUnits: units,
-          offeredUnits: units,
+          route: 'PUBLIC', expiresAt, expectedLedgerVersion: asset.ledgerVersion, totalUnits: units, offeredUnits: units,
         });
-      } else if (selectedRoute === 'DIRECT_CITI') {
+      } else if (selectedRoute === 'DIRECT') {
+        if (!selectedInstitution) throw new Error('Choose which financial institution to send this to');
         await api.createFinancingRequest(asset.assetId, {
-          route: 'DIRECT',
-          expiresAt,
-          expectedLedgerVersion: asset.ledgerVersion,
-          institutionId: 'citi',
+          route: 'DIRECT', expiresAt, expectedLedgerVersion: asset.ledgerVersion, institutionId: selectedInstitution,
         });
-      } else if (selectedRoute === 'ALL_INSTITUTIONS') {
-        await api.createFinancingRequest(asset.assetId, {
-          route: 'ALL_INSTITUTIONS',
-          expiresAt,
-          expectedLedgerVersion: asset.ledgerVersion,
-        });
+      } else if (selectedRoute === 'CUSTODIAN') {
+        await api.createFinancingRequest(asset.assetId, { route: 'CUSTODIAN', expiresAt, expectedLedgerVersion: asset.ledgerVersion });
+      } else if (selectedRoute === 'ALL') {
+        await api.createFinancingRequest(asset.assetId, { route: 'ALL', expiresAt, expectedLedgerVersion: asset.ledgerVersion });
       }
 
       qc.invalidateQueries({ queryKey: ['asset', id] });
@@ -124,11 +138,11 @@ export default function InvoiceTokenDetail() {
       setDistributeSuccess(
         selectedRoute === 'PUBLIC'
           ? 'Invoice token units are now listed on the Public Marketplace! Individual investors can purchase units.'
-          : selectedRoute === 'DIRECT_CITI'
-          ? 'Financing request directly dispatched to Citibank! Citi Operations has been notified.'
-          : selectedRoute === 'ALL_INSTITUTIONS'
-          ? 'Financing request syndicated to all admitted financial institutions!'
-          : 'Invoice is listed on Public Marketplace and notifications sent to Citi and partner institutions!'
+          : selectedRoute === 'DIRECT'
+          ? `Listed for ${selectedInstitution} to buy directly.`
+          : selectedRoute === 'CUSTODIAN'
+          ? 'Listed for Citibank to buy directly.'
+          : 'Listed on every channel at once — public investors, Citi and every admitted institution can all buy from it.'
       );
     } catch (e: any) {
       setDistributeError(e.message ?? 'Failed to launch distribution');
@@ -137,12 +151,42 @@ export default function InvoiceTokenDetail() {
     }
   };
 
+  // Ends the current offering early (releasing unsold units back to the seller) so a brand new
+  // financing request — on a different route — can be opened right after. The chaincode only
+  // allows one active offering per asset at a time, so this is how to switch routes without
+  // waiting for the current one to expire.
+  const handleCloseOffering = async () => {
+    if (!financingRequest) return;
+    setCloseBusy(true);
+    setCloseError('');
+    try {
+      await api.closeOffering(asset.assetId, financingRequest.offeringId);
+      qc.invalidateQueries({ queryKey: ['asset', id] });
+      qc.invalidateQueries({ queryKey: ['invoice-details', id] });
+      qc.invalidateQueries({ queryKey: ['marketplace-listings'] });
+      qc.invalidateQueries({ queryKey: ['financing-requests'] });
+    } catch (e: any) {
+      setCloseError(e.message ?? 'Failed to close the offering');
+    } finally {
+      setCloseBusy(false);
+    }
+  };
+
   // Units calculations when listed
-  const totalUnits = Number(listing?.listedUnits || 0);
+  const listedUnits = Number(listing?.listedUnits || 0);
   const availableUnits = Number(listing?.availableUnits || 0);
-  const unitsSold = Math.max(0, totalUnits - availableUnits);
-  const percentFunded = totalUnits > 0 ? (unitsSold / totalUnits) * 100 : 0;
-  const isFullyFunded = totalUnits > 0 && availableUnits === 0;
+  const unitsSold = Math.max(0, listedUnits - availableUnits);
+  const percentFunded = listedUnits > 0 ? (unitsSold / listedUnits) * 100 : 0;
+  const isFullyFunded = listedUnits > 0 && availableUnits === 0;
+  // What one unit redeems for at maturity — divide by the asset's FIXED total position size
+  // (financingRequest.totalUnits), not this listing's own listedUnits. Once an invoice has been
+  // closed and re-listed for its leftover units, listedUnits is only however many are in THIS
+  // batch (e.g. 50 of 100) — dividing by that would make a unit's maturity payout change
+  // depending on which round it was bought in, which is wrong: every unit of the same asset
+  // redeems for the same fixed share, always faceValueMinor / totalUnits.
+  const faceValueMinor = Number(asset.faceValueMinor);
+  const totalUnitsForMaturity = Number(financingRequest?.totalUnits || listedUnits);
+  const maturityPerUnitMinor = totalUnitsForMaturity > 0 ? faceValueMinor / totalUnitsForMaturity : null;
 
   return (
     <div className="space-y-5">
@@ -156,11 +200,14 @@ export default function InvoiceTokenDetail() {
           <Badge tone={stateTone(asset.ledgerState)}>{asset.ledgerState.replaceAll('_', ' ')}</Badge>
         </div>
         <dl className="mt-4 grid gap-4 sm:grid-cols-3 text-sm">
-          <div><dt className="text-slate-500">Face value</dt><dd className="font-semibold">{inr(Number(asset.faceValueMinor) / 100)}</dd></div>
+          <div><dt className="text-slate-500">Face value</dt><dd className="font-semibold">{inr(Number(asset.faceValueMinor))}</dd></div>
           <div><dt className="text-slate-500">Maturity</dt><dd>{asset.maturityDate}</dd></div>
           {asset.totalUnits && <div><dt className="text-slate-500">Total units</dt><dd>{asset.totalUnits}</dd></div>}
           {asset.counterpartyParticipantId && (
             <div><dt className="text-slate-500">Obligor</dt><dd>{asset.counterpartyParticipantId}</dd></div>
+          )}
+          {asset.assetTypeCode === 'MUNICIPAL_BOND' && detail?.verifiedReference && (
+            <div><dt className="text-slate-500">Issuance reference</dt><dd className="font-mono">{detail.verifiedReference}</dd></div>
           )}
         </dl>
       </Card>
@@ -172,12 +219,12 @@ export default function InvoiceTokenDetail() {
           <dl className="grid gap-4 sm:grid-cols-3 text-sm">
             <div>
               <dt className="text-slate-500">Valuation amount</dt>
-              <dd className="font-semibold">{inr(Number(valuation.amountMinor) / 100)}</dd>
+              <dd className="font-semibold">{inr(Number(valuation.amountMinor))}</dd>
             </div>
             {valuation.unitPriceMinor && (
               <div>
                 <dt className="text-slate-500">Unit price</dt>
-                <dd>{inr(Number(valuation.unitPriceMinor) / 100)}</dd>
+                <dd>{inr(Number(valuation.unitPriceMinor))}</dd>
               </div>
             )}
             {valuation.maxUnits && (
@@ -198,6 +245,15 @@ export default function InvoiceTokenDetail() {
             </div>
           </dl>
 
+          {valuation.couponTerms && (
+            <dl className="mt-4 grid gap-4 sm:grid-cols-4 border-t border-slate-100 pt-4 text-sm">
+              <div><dt className="text-slate-500">Project value</dt><dd className="font-semibold">{inr(Number(valuation.couponTerms.projectValueMinor))}</dd></div>
+              <div><dt className="text-slate-500">Annual coupon</dt><dd>{(valuation.couponTerms.annualCouponBps / 100).toFixed(2)}%</dd></div>
+              <div><dt className="text-slate-500">Payments / year</dt><dd>{valuation.couponTerms.paymentsPerYear}</dd></div>
+              <div><dt className="text-slate-500">Collection account</dt><dd className="font-mono text-xs">{valuation.couponTerms.collectionAccount}</dd></div>
+            </dl>
+          )}
+
           {/* Accept / Reject buttons — only for originator, only when awaiting decision */}
           {isAwaitingDecision && !alreadyDecided && (
             <div className="mt-4 space-y-3">
@@ -212,6 +268,36 @@ export default function InvoiceTokenDetail() {
               </div>
             </div>
           )}
+        </Card>
+      )}
+
+      {/* Payment schedule — principal only for an invoice, coupons + principal for a bond. 404s
+          silently for anyone who isn't yet a party/holder, so it just doesn't render for them. */}
+      {!!paymentsQ.data?.items.length && (
+        <Card className="p-6">
+          <h3 className="font-semibold mb-3">Payment schedule</h3>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs text-slate-500">
+                  <th className="pb-2 pr-4">Payment</th>
+                  <th className="pb-2 pr-4">Due date</th>
+                  <th className="pb-2 pr-4">Amount</th>
+                  <th className="pb-2">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {paymentsQ.data.items.map((p) => (
+                  <tr key={p.paymentId} className="border-t border-slate-100">
+                    <td className="py-2 pr-4">{p.kind === 'PRINCIPAL' ? 'Principal' : 'Coupon'}</td>
+                    <td className="py-2 pr-4">{p.dueDate}</td>
+                    <td className="py-2 pr-4 font-semibold">{inr(Number(p.amountMinor))}</td>
+                    <td className="py-2"><Badge tone={p.status === 'CLOSED' ? 'green' : 'amber'}>{p.status}</Badge></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </Card>
       )}
 
@@ -239,14 +325,88 @@ export default function InvoiceTokenDetail() {
         </div>
       )}
 
-      {/* ── Distribution Strategy Selection (Originator: SteelCo) ── */}
-      {isValuationAccepted && !listing && isOriginator && (
+      {/* ── Existing financing request: show its status instead of letting the originator re-submit ── */}
+      {financingRequest && isOriginator && (
+        <Card className="p-6 border-teal-200 shadow-sm">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <h3 className="text-base font-semibold text-[#0F2A4A]">Financing request sent</h3>
+              <p className="mt-1 text-xs text-slate-500">
+                Route: <strong>{ROUTE_LABEL[financingRequest.route] ?? financingRequest.route}</strong>
+              </p>
+              <p className="mt-1 font-mono text-xs text-slate-400">
+                Request {financingRequest.requestId} · Offering {financingRequest.offeringId}
+                {financingRequest.operationId && <> · Operation {financingRequest.operationId}</>}
+              </p>
+            </div>
+            <Badge tone={listing?.status === 'OPEN' ? 'green' : financingRequest.status === 'LISTED' ? 'blue' : 'amber'}>
+              {listing?.status ?? financingRequest.status}
+            </Badge>
+          </div>
+          <p className="mt-3 text-sm text-slate-600">
+            {!listing
+              ? 'Opening the ledger offering…'
+              : isFullyFunded
+              ? 'All units have been taken up.'
+              : `${unitsSold} of ${listedUnits} units taken up so far.`}
+          </p>
+          {listing?.status === 'OPEN' && !isFullyFunded && (
+            <div className="mt-4 border-t border-slate-100 pt-4">
+              <Button variant="secondary" size="sm" onClick={handleCloseOffering} disabled={closeBusy}>
+                {closeBusy ? 'Closing…' : 'Close this offering & choose a new route'}
+              </Button>
+              <p className="mt-1.5 text-xs text-slate-500">
+                Ends this offering early — the {availableUnits} unsold unit(s) return to you, free to
+                send out again on a different channel.
+              </p>
+              {closeError && <p className="mt-1.5 text-sm text-red-600">{closeError}</p>}
+            </div>
+          )}
+        </Card>
+      )}
+
+      {/* ── Already-sold history: earlier rounds on this invoice, e.g. ones closed to switch
+          routes — each keeps showing how much sold, on which channel, at what price. ── */}
+      {pastRounds.map((round) => (
+        <Card key={round.requestId} className="p-5 bg-slate-50/60">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-semibold text-[#0F2A4A]">
+                Previous round — {ROUTE_LABEL[round.route] ?? round.route}
+              </p>
+              <p className="mt-1 font-mono text-xs text-slate-400">
+                Request {round.requestId.slice(0, 8)}… · Offering {round.offeringId}
+              </p>
+            </div>
+            <Badge tone="slate">{round.listing?.status ?? round.status}</Badge>
+          </div>
+          {round.listing && (
+            <p className="mt-2 text-sm text-slate-600">
+              {round.listing.soldUnits} of {round.listing.listedUnits} units sold
+              {round.listing.unitPriceMinor && ` at ${inr(Number(round.listing.unitPriceMinor))}/unit`}.
+            </p>
+          )}
+          {round.listing && round.listing.buyers.length > 0 && (
+            <ul className="mt-2 space-y-1 text-xs text-slate-500">
+              {round.listing.buyers.map((b, i) => (
+                <li key={i} className="flex justify-between gap-4">
+                  <span className="font-medium text-slate-700">{b.participantId}</span>
+                  <span>{b.units} units · {inr(Number(b.totalMinor))}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      ))}
+
+      {isValuationAccepted && isOriginator && listing?.status !== 'OPEN' && (
         <Card className="p-6 border-teal-200 shadow-sm">
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-base font-semibold text-[#0F2A4A]">Determine Financing &amp; Distribution Strategy</h3>
               <p className="mt-1 text-xs text-slate-500">
-                Citibank's valuation has been accepted. Select how this valuated invoice will be distributed for financing:
+                Citibank's valuation has been accepted. Select how this valuated invoice will be distributed for financing.
+                Whoever buys picks how many units to take — up to however many are left.
               </p>
             </div>
             <Badge tone="green">Valuation Accepted</Badge>
@@ -277,75 +437,100 @@ export default function InvoiceTokenDetail() {
               </p>
             </div>
 
-            {/* Option 2: Request Citibank to Buy Fully */}
+            {/* Option 2: Custodian (Citi) */}
             <div
-              onClick={() => setSelectedRoute('DIRECT_CITI')}
+              onClick={() => setSelectedRoute('CUSTODIAN')}
               className={`cursor-pointer rounded-lg border p-4 transition ${
-                selectedRoute === 'DIRECT_CITI'
+                selectedRoute === 'CUSTODIAN'
                   ? 'border-teal-600 bg-teal-50/50 ring-2 ring-teal-600'
                   : 'border-slate-200 hover:border-slate-300'
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-sm text-[#0F2A4A]">2. Request Citibank Directly</span>
+                <span className="font-semibold text-sm text-[#0F2A4A]">2. The Custodian (Citi)</span>
                 <input
                   type="radio"
                   name="distributionRoute"
-                  checked={selectedRoute === 'DIRECT_CITI'}
-                  onChange={() => setSelectedRoute('DIRECT_CITI')}
+                  checked={selectedRoute === 'CUSTODIAN'}
+                  onChange={() => setSelectedRoute('CUSTODIAN')}
                   className="text-teal-600 focus:ring-teal-500"
                 />
               </div>
               <p className="mt-2 text-xs text-slate-600">
-                Request Citibank to purchase the full position. Notification will be sent directly to Citi under Incoming Offers.
+                Send it directly to Citi — the custodian who verified and valued this invoice.
               </p>
             </div>
 
-            {/* Option 3: Any Other Financial Organization */}
+            {/* Option 3: A specific financial institution (other than the custodian) */}
             <div
-              onClick={() => setSelectedRoute('ALL_INSTITUTIONS')}
+              onClick={() => { setSelectedRoute('DIRECT'); loadInstitutions(); }}
               className={`cursor-pointer rounded-lg border p-4 transition ${
-                selectedRoute === 'ALL_INSTITUTIONS'
+                selectedRoute === 'DIRECT'
                   ? 'border-teal-600 bg-teal-50/50 ring-2 ring-teal-600'
                   : 'border-slate-200 hover:border-slate-300'
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-sm text-[#0F2A4A]">3. All Financial Organizations</span>
+                <span className="font-semibold text-sm text-[#0F2A4A]">3. A Specific Financial Institution</span>
                 <input
                   type="radio"
                   name="distributionRoute"
-                  checked={selectedRoute === 'ALL_INSTITUTIONS'}
-                  onChange={() => setSelectedRoute('ALL_INSTITUTIONS')}
+                  checked={selectedRoute === 'DIRECT'}
+                  onChange={() => { setSelectedRoute('DIRECT'); loadInstitutions(); }}
                   className="text-teal-600 focus:ring-teal-500"
                 />
               </div>
               <p className="mt-2 text-xs text-slate-600">
-                Invite all admitted financial institutions to view and submit financing quotes for this asset.
+                Choose one other admitted financial institution to buy directly, as many units as they want.
               </p>
+              {selectedRoute === 'DIRECT' && (
+                <div className="mt-3 space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                  {institutionsQ.isFetching && <p className="text-xs text-slate-400">Loading institutions…</p>}
+                  {(() => {
+                    // The custodian (Citi) has its own dedicated option above — don't offer it twice.
+                    const others = institutionsQ.data?.items.filter((inst) => inst.participantId !== 'citi') ?? [];
+                    if (!institutionsQ.isFetching && others.length === 0) {
+                      return <p className="text-xs text-slate-400">No other admitted institutions yet.</p>;
+                    }
+                    return others.map((inst) => (
+                      <label key={inst.participantId} className="flex items-center gap-2 text-xs">
+                        <input
+                          type="radio"
+                          name="institutionPicker"
+                          checked={selectedInstitution === inst.participantId}
+                          onChange={() => setSelectedInstitution(inst.participantId)}
+                        />
+                        {inst.participantId}
+                      </label>
+                    ));
+                  })()}
+                </div>
+              )}
             </div>
 
-            {/* Option 4: Pick All 3 Channels */}
+            {/* Option 4: Every channel at once */}
             <div
-              onClick={() => setSelectedRoute('ALL_THREE')}
+              onClick={() => setSelectedRoute('ALL')}
               className={`cursor-pointer rounded-lg border p-4 transition ${
-                selectedRoute === 'ALL_THREE'
+                selectedRoute === 'ALL'
                   ? 'border-teal-600 bg-teal-50/50 ring-2 ring-teal-600'
                   : 'border-slate-200 hover:border-slate-300'
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-sm text-[#0F2A4A]">4. Multi-Channel (All 3 Channels)</span>
+                <span className="font-semibold text-sm text-[#0F2A4A]">4. Every Channel (Multi-Channel)</span>
                 <input
                   type="radio"
                   name="distributionRoute"
-                  checked={selectedRoute === 'ALL_THREE'}
-                  onChange={() => setSelectedRoute('ALL_THREE')}
+                  checked={selectedRoute === 'ALL'}
+                  onChange={() => setSelectedRoute('ALL')}
                   className="text-teal-600 focus:ring-teal-500"
                 />
               </div>
               <p className="mt-2 text-xs text-slate-600">
-                Open to individual investors on marketplace AND notify Citibank and all partner institutions respectively.
+                Opens it everywhere at once: it appears in Citi's and every financial institution's
+                Direct Offers inbox, and on the public marketplace for individual investors — all
+                drawing from the same pool of units, first come first served.
               </p>
             </div>
           </div>
@@ -372,7 +557,7 @@ export default function InvoiceTokenDetail() {
               </p>
             </div>
             {isFullyFunded ? (
-              <Badge tone="green">Fully Funded &amp; Settled ✓</Badge>
+              <Badge tone="green">Fully Funded ✓</Badge>
             ) : unitsSold > 0 ? (
               <Badge tone="amber">In Progress · {unitsSold} Units Acquired</Badge>
             ) : (
@@ -383,13 +568,13 @@ export default function InvoiceTokenDetail() {
           <div className="mt-4 space-y-3">
             <ProgressBar
               value={percentFunded}
-              label={`Funding Progress: ${unitsSold} / ${totalUnits} units sold`}
+              label={`Funding Progress: ${unitsSold} / ${listedUnits} units sold`}
             />
 
             <div className="grid grid-cols-3 gap-3 rounded-lg bg-slate-50 p-3 text-center text-xs">
               <div>
                 <span className="text-slate-500">Total Units</span>
-                <p className="mt-0.5 font-bold text-sm text-slate-800">{totalUnits}</p>
+                <p className="mt-0.5 font-bold text-sm text-slate-800">{listedUnits}</p>
               </div>
               <div>
                 <span className="text-slate-500">Units Purchased</span>
@@ -401,29 +586,64 @@ export default function InvoiceTokenDetail() {
               </div>
             </div>
 
+            {listing.unitPriceMinor && maturityPerUnitMinor != null && (
+              <div className="grid grid-cols-2 gap-3 rounded-lg bg-slate-50 p-3 text-center text-xs">
+                <div>
+                  <span className="text-slate-500">Price per unit</span>
+                  <p className="mt-0.5 font-bold text-sm text-slate-800">{inr(Number(listing.unitPriceMinor))}</p>
+                </div>
+                <div>
+                  <span className="text-slate-500">Receivable per unit at maturity</span>
+                  <p className="mt-0.5 font-bold text-sm text-teal-700">{inr(maturityPerUnitMinor)}</p>
+                </div>
+              </div>
+            )}
+
             <p className="text-xs text-slate-500">
               {isFullyFunded
-                ? '✓ All units have been subscribed and settled! Full proceeds disbursed to SteelCo.'
+                ? '✓ All units have been subscribed.'
                 : unitsSold > 0
-                ? `${unitsSold} of ${totalUnits} units purchased by investors. Lifecycle will show Settled once all units are acquired.`
-                : 'Token units are currently live on the marketplace. As investors purchase units, progress will update here in real time.'}
+                ? `${unitsSold} of ${listedUnits} units purchased so far. Remaining units stay open to buyers.`
+                : 'Token units are currently open for purchase. As buyers take units, progress will update here in real time.'}
             </p>
+
+            {listing.buyers.length > 0 && (
+              <div className="rounded-lg border border-slate-200 p-3">
+                <p className="text-xs font-semibold text-slate-600 mb-2">Bought by</p>
+                <ul className="space-y-1.5 text-xs text-slate-600">
+                  {listing.buyers.map((b, i) => (
+                    <li key={i} className="flex justify-between gap-4">
+                      <span className="font-medium text-slate-800">{b.participantId}</span>
+                      <span>{b.units} units · {inr(Number(b.totalMinor))}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
         </Card>
       )}
 
-      {/* ── Buy units panel for investors ── */}
+      {/* ── Buy units panel for an eligible buyer ── */}
       {listing && !isOriginator && !isFullyFunded && (
         <Card className="p-6">
           <h3 className="font-semibold mb-1">Purchase Token Units</h3>
-          <p className="text-sm text-slate-500 mb-4">
+          <p className="text-sm text-slate-500 mb-1">
             {listing.availableUnits} units available
-            {listing.unitPriceMinor ? ` · ${inr(Number(listing.unitPriceMinor) / 100)} per unit` : ''}
+            {listing.unitPriceMinor ? ` · ${inr(Number(listing.unitPriceMinor))} per unit` : ''}
           </p>
+          {listing.unitPriceMinor && maturityPerUnitMinor != null && (
+            <p className="text-xs text-slate-400 mb-4">
+              Each unit redeems for {inr(maturityPerUnitMinor)} at maturity ({asset.maturityDate}).
+              {valuation?.couponTerms && ` Plus a ${(valuation.couponTerms.annualCouponBps / 100).toFixed(2)}% annual coupon, paid ${valuation.couponTerms.paymentsPerYear}×/year.`}
+            </p>
+          )}
           <PurchaseWizard
             offeringId={listing.offeringId}
             availableUnits={listing.availableUnits}
             unitPriceMinor={listing.unitPriceMinor ?? '0'}
+            maturityPerUnitMinor={maturityPerUnitMinor}
+            coupon={valuation?.couponTerms ? { annualCouponBps: valuation.couponTerms.annualCouponBps, paymentsPerYear: valuation.couponTerms.paymentsPerYear } : null}
           />
         </Card>
       )}

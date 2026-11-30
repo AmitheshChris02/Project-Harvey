@@ -53,7 +53,12 @@ async function main() {
   await startWorker();
 }
 
-void main().finally(async () => {
-  await closeGateway();
-  await prisma.$disconnect();
-});
+// Run only as the standalone worker process (`npm run worker`). server.ts imports
+// startWorker too; without this guard importing the module started a second loop.
+const entry = process.argv[1] ?? '';
+if (/workers[\\/]main\.(ts|js)$/.test(entry)) {
+  void main().finally(async () => {
+    await closeGateway();
+    await prisma.$disconnect();
+  });
+}

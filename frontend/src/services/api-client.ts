@@ -54,12 +54,38 @@ export type BackendAsset = {
   ledgerState: string;
   ledgerVersion: string;
   ledgerTxId: string | null;
+  /** The current/most recent financing round. */
+  financingRequest: AssetFinancingSummary | null;
+  /** Every financing round ever offered on this asset, most recent first — includes rounds
+   * that were closed early (see closeOffering) so past sold-units history doesn't disappear. */
+  financingHistory: AssetFinancingSummary[];
+  /** Open to any eligible buyer, unlike InvoiceDetails.valuation which 404s for them — a buyer
+   * needs this to see a bond's coupon terms before purchasing. */
+  valuation: {
+    valuationId: string;
+    amountMinor: string;
+    currency: string;
+    minUnits: string | null;
+    maxUnits: string | null;
+    unitPriceMinor: string | null;
+    decision: string | null;
+    couponTerms: {
+      projectValueMinor: string;
+      annualCouponBps: number;
+      paymentsPerYear: number;
+      collectionAccount: string;
+    } | null;
+  } | null;
 };
 
 export type InvoiceDetails = {
   assetId: string;
+  assetTypeCode: string;
+  counterpartyParticipantId: string | null;
   ledgerState: string;
   ledgerVersion: string;
+  ledgerTxId: string | null;
+  verifiedReference: string;
   invoiceDetails: Record<string, unknown> | null;
   valuation: {
     valuationId: string;
@@ -69,9 +95,58 @@ export type InvoiceDetails = {
     maxUnits: string | null;
     unitPriceMinor: string | null;
     decision: string | null;
+    couponTerms: {
+      projectValueMinor: string;
+      annualCouponBps: number;
+      paymentsPerYear: number;
+      collectionAccount: string;
+    } | null;
   } | null;
   allowedActions: Array<{ code: string; method: string; href: string }>;
   attestations: Array<{ gateCode: string; decision: string; recordedAt: string }>;
+  financingRequest: AssetFinancingSummary | null;
+  financingHistory: AssetFinancingSummary[];
+};
+
+export type FinancingRoute = 'PUBLIC' | 'DIRECT' | 'ALL_INSTITUTIONS' | 'CUSTODIAN' | 'ALL';
+
+/** Live state of the ledger offering a financing request opened — shared by every route. */
+export type ListingBuyer = { participantId: string; units: string; totalMinor: string };
+
+export type ListingSummary = {
+  offeringId: string;
+  status: string;
+  eligibility: 'PUBLIC' | 'SPECIFIC' | 'INSTITUTION' | 'CUSTODIAN' | 'ALL';
+  listedUnits: string;
+  availableUnits: string;
+  soldUnits: string;
+  unitPriceMinor: string | null;
+  currency: string;
+  expiresAt: string;
+  buyers: ListingBuyer[];
+};
+
+export type AssetFinancingSummary = {
+  requestId: string;
+  route: FinancingRoute;
+  status: string;
+  offeringId: string;
+  operationId: string | null;
+  totalUnits: string;
+  expiresAt: string;
+  directInstitutionId: string | null;
+  listing: ListingSummary | null;
+};
+
+export type MyFinancingRequest = {
+  requestId: string;
+  assetId: string;
+  route: FinancingRoute;
+  status: string;
+  asset: { assetId: string; assetType: string; faceValueMinor: string; currency: string; issueDate: string; maturityDate: string };
+  directInstitutionId: string | null;
+  expiresAt: string;
+  listing: ListingSummary | null;
 };
 
 export type PayerInvoice = {
@@ -94,6 +169,8 @@ export type PublicListing = {
   currency: string;
   availableUnits: string;
   listedUnits: string;
+  /** The asset's fixed total position size — use this (not listedUnits) for per-unit maturity math. */
+  totalUnits: string;
   faceValueMinor: string;
   maturityDate: string;
   closesAt: string;
@@ -111,32 +188,19 @@ export type Holding = {
   ledgerVersion: string;
   maturityDate: string;
   ledgerTxId: string | null;
+  /** This holder's proportional share (ownedUnits / totalUnits) of the asset's scheduled
+   * principal and coupon payments — null until a payment schedule has been assigned. */
+  maturityPayoutMinor: string | null;
+  totalCouponMinor: string | null;
 };
 
-export type FinancingRequest = {
-  requestId: string;
-  assetId: string;
-  route: string;
-  status: string;
-  totalUnits: string;
-  offeredUnits: string;
-  expiresAt: string;
-  offeringId: string;
-  selectedResponseId: string | null;
-  operationId: string | null;
-};
-
-export type FinancingResponse = {
-  responseId: string;
-  institutionId: string;
-  decision: string;
-  status: string;
-  quoteTotalMinor: string | null;
-  currency: string | null;
-  expiresAt: string | null;
-  units: string;
-  allowedActions: Array<{ code: string; method: string; href: string }>;
-};
+/** An institution's own inbox row: a listing it's eligible to buy from (not on the open market page). */
+export type InstitutionFinancingRequest = {
+  requestId: string | null;
+  route: FinancingRoute;
+  seller: string;
+  asset: { assetId: string; assetType: string; faceValueMinor: string; currency: string; issueDate: string; maturityDate: string };
+} & ListingSummary;
 
 export type Purchase = {
   purchaseId: string;
@@ -179,6 +243,13 @@ export type BondSubmission = {
 export const api = {
   // ── Auth ──────────────────────────────────────────────────────────────────
   me: () => request<User>('/me'),
+
+  myBalance: () => request<{ currency: string; balanceMinor: string; heldMinor: string; availableMinor: string }>('/me/balance'),
+
+  getKyc: () => request<{ status: string; reference: string | null }>('/me/kyc'),
+
+  submitKyc: (fields: { panNumber: string; address?: string; documentType?: string }) =>
+    request<{ status: string; reference: string | null }>('/me/kyc', { method: 'POST', body: JSON.stringify(fields) }),
 
   notifications: () =>
     request<Array<{ id: string; title: string; body: string; time: string; unread: boolean }>>('/notifications'),
@@ -266,29 +337,27 @@ export const api = {
     }),
 
   // ── Financing requests (post-valuation) ───────────────────────────────────
+  // Every route opens its ledger offering immediately — there's no separate "respond with a
+  // quote, then the seller selects a winner" step any more. An eligible institution (or
+  // investor) just buys units straight off the listing via `buyUnits` below.
   createFinancingRequest: (assetId: string, body: Record<string, unknown>) =>
-    request<FinancingRequest>(`/assets/${assetId}/financing-requests`, {
+    request<AssetFinancingSummary>(`/assets/${assetId}/financing-requests`, {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+
+  /** Ends the seller's own open offering early, freeing the asset to be re-offered on a
+   * different route for whatever units are still unsold. */
+  closeOffering: (assetId: string, offeringId: string) =>
+    request<unknown>(`/assets/${assetId}/offerings/${offeringId}/close`, { method: 'POST' }),
 
   listFinancingRequests: (scope: 'direct' | 'all-institutions') =>
-    request<{ items: FinancingRequest[] }>(`/financing-requests?scope=${scope}`),
+    request<{ items: InstitutionFinancingRequest[] }>(`/financing-requests?scope=${scope}`),
 
-  respondToFinancingRequest: (requestId: string, body: Record<string, unknown>) =>
-    request<FinancingResponse>(`/financing-requests/${requestId}/responses`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
+  myFinancingRequests: () => request<{ items: MyFinancingRequest[] }>('/financing-requests/mine'),
 
-  listFinancingResponses: (requestId: string) =>
-    request<{ requestId: string; status: string; items: FinancingResponse[] }>(`/financing-requests/${requestId}/responses`),
-
-  selectFinancingResponse: (requestId: string, responseId: string) =>
-    request<FinancingRequest>(`/financing-requests/${requestId}/selection`, {
-      method: 'POST',
-      body: JSON.stringify({ responseId, consent: true }),
-    }),
+  /** Every admitted financial institution, for the "send to a specific institution" picker. */
+  listInstitutions: () => request<{ items: Array<{ participantId: string }> }>('/institutions'),
 
   // ── Public marketplace ────────────────────────────────────────────────────
   listings: (assetType?: 'INVOICE' | 'BOND', cursor?: string, limit = 25) => {
@@ -327,7 +396,10 @@ export const api = {
     }),
 
   assetPayments: (assetId: string) =>
-    request<{ assetId: string; assetState: string; items: unknown[] }>(`/assets/${assetId}/payments`),
+    request<{ assetId: string; assetState: string; items: Array<{
+      paymentId: string; kind: string; amountMinor: string; outstandingMinor: string;
+      recordDate: string; dueDate: string; status: string;
+    }> }>(`/assets/${assetId}/payments`),
 
   // ── Bond issuance ─────────────────────────────────────────────────────────
   issueBond: (body: Record<string, unknown>) =>
@@ -337,6 +409,11 @@ export const api = {
     }),
 
   getBondSubmission: (id: string) => request<{ status: string; assetId: string | null }>(`/bonds/submissions/${id}`),
+
+  listBondSubmissions: () => request<{ items: Array<{
+    id: string; status: string; reviewIssues: string[]; createdAt: string; assetId: string | null;
+    draftFields: { issuanceReference: string; faceValueMinor: string; issueDate: string; maturityDate: string } | null;
+  }> }>('/bonds/submissions'),
 
   // ── Transactions ──────────────────────────────────────────────────────────
   transactions: () => request<BusinessTransaction[]>('/transactions'),
@@ -373,7 +450,36 @@ export const api = {
     }),
 
   // ── Governance ────────────────────────────────────────────────────────────
-  governanceStatus: () => request<unknown>('/governance/status'),
+  governanceNetwork: () => request<{
+    channelId: string;
+    participants: { total: number; admitted: number; financialInstitutions: number };
+    assetsByType: Record<string, number>;
+    transactionsByStatus: Record<string, number>;
+  }>('/governance/network'),
+
+  governanceOrganizations: () => request<Array<{
+    organizationId: string; name: string; mspId: string; userCount: number;
+    participants: Array<{ participantId: string; admitted: boolean; financialInstitution: boolean; admittedSince: string }>;
+  }>>('/governance/organizations'),
+
+  governanceTransactions: () => request<Array<{
+    businessTransactionId: string; assetId: string; transactionFunction: string; submittingOrg: string;
+    submissionStatus: string; commitStatus: string | null; validationCode: string | null;
+    ledgerTransactionId: string | null; submittedAt: string | null; committedAt: string | null; errorMessage: string | null;
+  }>>('/governance/transactions'),
+
+  governanceAudit: () => request<Array<{
+    id: string; actor: string; organizationId: string; action: string;
+    resourceType: string; resourceId: string; outcome: string; note: string | null; at: string;
+  }>>('/governance/audit'),
+
+  governanceCompliance: () => request<{
+    rejectedAssets: Array<{ assetId: string; assetTypeCode: string; ledgerState: string; originatorParticipantId: string; updatedAt: string }>;
+    failedSettlements: Array<{ id: string; state: string; failureCode: string | null; updatedAt: string }>;
+    staleTransactions: Array<{ businessTransactionId: string; assetId: string; transactionFunction: string; submittedAt: string | null }>;
+    unverifiedParticipants: Array<{ participantId: string; createdAt: string }>;
+    exceptionCount: number;
+  }>('/governance/compliance'),
 };
 
 // Legacy aliases kept so existing components that import these names don't break

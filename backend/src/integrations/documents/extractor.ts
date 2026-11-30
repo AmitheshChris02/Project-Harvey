@@ -5,11 +5,12 @@ function findField(text: string, label: RegExp): string | undefined {
   return text.match(label)?.[1]?.trim();
 }
 
-function minorUnits(text: string | undefined): string | undefined {
+// Amounts are whole rupees throughout the app (no paise/minor units) — drop any cents.
+function parseAmount(text: string | undefined): string | undefined {
   if (!text) return undefined;
-  const match = /^(\d[\d,]*)(?:\.(\d{1,2}))?$/.exec(text);
+  const match = /^(\d[\d,]*)(?:\.\d{1,2})?$/.exec(text);
   if (!match) return undefined;
-  const value = BigInt(match[1].replaceAll(',', '')) * 100n + BigInt((match[2] ?? '').padEnd(2, '0'));
+  const value = BigInt(match[1].replaceAll(',', ''));
   return value > 0n && value <= 9223372036854775807n ? value.toString() : undefined;
 }
 
@@ -20,7 +21,7 @@ export function extractInvoiceFields(text: string): InvoiceDraft {
     payerName: findField(text, /^(?:bill to|buyer|payer)\s*:\s*([^\r\n]{1,180})/im),
     invoiceDate: findField(text, /^invoice\s+date\s*:\s*(\d{4}-\d{2}-\d{2})/im),
     dueDate: findField(text, /^(?:due date|payment due)\s*:\s*(\d{4}-\d{2}-\d{2})/im),
-    amountMinor: minorUnits(findField(text, /^(?:grand total|amount due|total amount|total)\s*[:\s]+(?:INR|₹|Rs\.?\s*)?\s*([\d,]+(?:\.\d{1,2})?)(?![\d.])/im)),
+    amountMinor: parseAmount(findField(text, /^(?:grand total|amount due|total amount|total)\s*[:\s]+(?:INR|₹|Rs\.?\s*)?\s*([\d,]+(?:\.\d{1,2})?)(?![\d.])/im)),
     currency: /(?:\bINR\b|₹|\bRs\.)/i.test(text) ? 'INR' : undefined,
   };
   const checked = invoiceDraftSchema.safeParse(result);

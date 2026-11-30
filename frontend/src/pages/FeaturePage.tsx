@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Bell, FileText, Wallet } from 'lucide-react';
+import { Bell, FileText } from 'lucide-react';
 import { Card, EmptyState, ErrorState, Skeleton, Badge } from '../components/ui';
 import { PageWrapper } from '../components/layout/Shell';
 import { api } from '../services/api-client';
@@ -12,7 +12,6 @@ type Kind = 'transactions' | 'notifications' | 'profile';
 
 export default function FeaturePage({ title, kind, publicPage = false }: { title: string; kind?: Kind; publicPage?: boolean }) {
   const { user } = useAuth();
-  const [_query, _setQuery] = useState('');
 
   const endpoint =
     kind === 'transactions' ? api.transactions :
@@ -83,7 +82,7 @@ export default function FeaturePage({ title, kind, publicPage = false }: { title
             <Card key={row.id ?? row.assetId ?? i} className="p-4">
               <div className="flex gap-4 items-start">
                 <div className="rounded-lg bg-slate-100 p-2">
-                  {kind === 'notifications' ? <Bell size={18} /> : kind === 'profile' ? <Wallet size={18} /> : <FileText size={18} />}
+                  {kind === 'notifications' ? <Bell size={18} /> : <FileText size={18} />}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="font-semibold text-sm text-[#0F2A4A]">

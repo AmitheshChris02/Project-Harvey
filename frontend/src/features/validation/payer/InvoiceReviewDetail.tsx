@@ -64,7 +64,7 @@ export default function InvoiceReviewDetail() {
         <dl className="mt-4 grid gap-4 sm:grid-cols-2 text-sm">
           <div><dt className="text-slate-500">Supplier</dt><dd>{invoice.attestations[0]?.gateCode ?? invoice.assetId}</dd></div>
           {fields?.amountMinor && (
-            <div><dt className="text-slate-500">Invoice value</dt><dd>{inr(Number(fields.amountMinor) / 100)}</dd></div>
+            <div><dt className="text-slate-500">Invoice value</dt><dd>{inr(Number(fields.amountMinor))}</dd></div>
           )}
           {fields?.dueDate && <div><dt className="text-slate-500">Due date</dt><dd>{fields.dueDate}</dd></div>}
           {fields?.invoiceNumber && <div><dt className="text-slate-500">Invoice number</dt><dd>{fields.invoiceNumber}</dd></div>}

@@ -24,6 +24,8 @@ model User {
   organizationId  String
   organization    Organization         @relation(fields: [organizationId], references: [id])
   roleAssignments UserRoleAssignment[]
+  kycStatus       String               @default("PENDING")
+  kycReference    String?
   createdAt       DateTime             @default(now())
   updatedAt       DateTime             @updatedAt
 }
@@ -200,6 +202,15 @@ model MarketplaceListing {
   asset                Asset              @relation(fields: [assetId], references: [assetId])
   ledgerOfferingId     String
   saleRoute            String
+  // Who may buy from this listing, enforced by the backend before any ledger call (every listing
+  // is opened on-chain in the same "PUBLIC" chaincode mode regardless of this value — the
+  // chaincode's own "SINGLE" mode is whole-position and price-less, so partial fills and a
+  // per-unit price require PUBLIC mode no matter who is buying).
+  //   PUBLIC      -> any authenticated buyer (today's open marketplace)
+  //   SPECIFIC    -> only inviteeParticipantId (a seller-chosen financial institution)
+  //   INSTITUTION -> any admitted financial institution
+  //   CUSTODIAN   -> only the custodian (Citi)
+  eligibility          String             @default("PUBLIC")
   sellerParticipantId  String
   inviteeParticipantId String?
   listedUnits          BigInt
@@ -676,6 +687,11 @@ model FinancingResponse {
   institutionParticipantId String
   decision                 String // ACCEPTED | DECLINED
   status                   String           @default("CURRENT") // CURRENT | SELECTED | NOT_SELECTED | WITHDRAWN
+  // The quote is units * the asset's accepted-valuation unit price — fixed by the custodian,
+  // never buyer-chosen — so only units is taken from the institution and quoteTotalMinor is
+  // always server-computed.
+  units                    BigInt?
+  unitPriceMinor           BigInt?
   quoteTotalMinor          BigInt?
   currency                 String?
   quoteExpiresAt           DateTime?        @db.Timestamptz(3)

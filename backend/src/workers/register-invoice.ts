@@ -83,25 +83,42 @@ export async function registerInvoice(job: OutboxMessage) {
   if (ledger.channelId !== version.submission.channelId) throw new Error('The Gateway channel differs from the signed channel');
   const attemptKey = `${request.operationId}:1`;
   const prior = await prisma.ledgerTransaction.findUnique({ where: { idempotencyKey: attemptKey } });
-  let result: z.infer<typeof resultSchema>;
-  let txId: string;
+  let result: z.infer<typeof resultSchema> | undefined;
+  let txId: string | undefined;
   if (prior) {
+    // The receipt is written in the same transaction as the asset, so it is the source of truth.
     const relay = (await ledger.callerIds()).relay;
     const outcome = await ledger.evaluate({ identity: 'relay', contract: 'QueryContract', fn: 'ReadRegistrationResult',
       args: [JSON.stringify({ submitterScope: relay, operationId: request.operationId })] });
-    if (!outcome.ok) throw new Error('Could not query original registration receipt');
+    if (!outcome.ok) throw new Error(`Could not query original registration receipt: ${outcome.message}`);
     const receipt = JSON.parse(outcome.payload.toString('utf8'));
-    if (!receipt.found || !prior.ledgerTransactionId) throw new Error('Registration outcome is unknown. Reconcile the original transaction before retrying.');
-    result = resultSchema.parse(receipt.result);
-    txId = prior.ledgerTransactionId;
-  } else {
-    await prisma.ledgerTransaction.create({ data: {
-      businessTransactionId: request.operationId, assetId: request.assetId, attempt: 1,
-      transactionFunction: 'AssetContract:RegisterAsset', channelId: ledger.channelId,
-      chaincodeName: process.env.DRUNIX_CHAINCODE ?? 'trusted-asset',
-      submittingOrg: details.organizationId, submittedByUserId: details.userId ?? version.createdBy,
-      submissionStatus: 'IN_FLIGHT', submittedAt: new Date(), idempotencyKey: attemptKey,
-    } });
+    if (receipt.found) {
+      if (!prior.ledgerTransactionId) throw new Error('Registration committed but its transaction ID was not recorded');
+      result = resultSchema.parse(receipt.result);
+      txId = prior.ledgerTransactionId;
+    } else if (prior.commitStatus !== 'NOT_ORDERED' && prior.commitStatus !== 'UNKNOWN' && prior.commitStatus !== null) {
+      // The earlier attempt may still commit; resubmitting could register the invoice twice.
+      throw new Error(`Registration outcome is unknown (${prior.errorMessage ?? 'no detail recorded'}). `
+        + 'Reconcile the original transaction before retrying.');
+    }
+    // NOT_ORDERED: the orderer refused the earlier attempt, so it can never commit. Resubmit below.
+  }
+  if (!result) {
+    const inFlight = {
+      ledgerTransactionId: null, submissionStatus: 'IN_FLIGHT', commitStatus: null, validationCode: null,
+      errorMessage: null, submittedAt: new Date(),
+    };
+    if (prior) {
+      await prisma.ledgerTransaction.update({ where: { idempotencyKey: attemptKey }, data: inFlight });
+    } else {
+      await prisma.ledgerTransaction.create({ data: {
+        businessTransactionId: request.operationId, assetId: request.assetId, attempt: 1,
+        transactionFunction: 'AssetContract:RegisterAsset', channelId: ledger.channelId,
+        chaincodeName: process.env.DRUNIX_CHAINCODE ?? 'trusted-asset',
+        submittingOrg: details.organizationId, submittedByUserId: details.userId ?? version.createdBy,
+        ...inFlight, idempotencyKey: attemptKey,
+      } });
+    }
     const submitted = await ledger.submit({
       identity: 'relay', contract: 'AssetContract', fn: 'RegisterAsset', args: [JSON.stringify(request)],
       transient: { registrationProof: proof },
@@ -110,9 +127,14 @@ export async function registerInvoice(job: OutboxMessage) {
       },
     });
     if (submitted.outcome === 'UNKNOWN') {
-      if (submitted.txId) await prisma.ledgerTransaction.update({ where: { idempotencyKey: attemptKey },
-        data: { ledgerTransactionId: submitted.txId, commitStatus: 'UNKNOWN' } });
-      throw new Error('Registration outcome is unknown');
+      await prisma.ledgerTransaction.update({ where: { idempotencyKey: attemptKey }, data: {
+        ...(submitted.txId ? { ledgerTransactionId: submitted.txId } : {}),
+        commitStatus: submitted.notOrdered ? 'NOT_ORDERED' : 'UNKNOWN',
+        errorMessage: submitted.message.slice(0, 2000),
+      } });
+      throw new Error(submitted.notOrdered
+        ? `Drunix orderer refused the registration; it will be resubmitted: ${submitted.message}`
+        : `Registration outcome is unknown: ${submitted.message}`);
     }
     if (submitted.outcome !== 'VALID') {
       await prisma.$transaction(async (tx) => {
@@ -128,6 +150,7 @@ export async function registerInvoice(job: OutboxMessage) {
     result = resultSchema.parse(JSON.parse(submitted.payload.toString('utf8')));
     txId = submitted.txId;
   }
+  const committedTxId = txId as string;
   if (result.assetId !== request.assetId) throw new Error('Mismatched ledger registration result');
   await prisma.$transaction(async (tx) => {
     await tx.asset.create({ data: {
@@ -137,11 +160,11 @@ export async function registerInvoice(job: OutboxMessage) {
       verifiedReference: statement.verifiedReference, documentHash: request.documentHash,
       attributesHash: request.attributesHash, faceValueMinor: BigInt(request.faceValueMinor), currency: request.currency,
       issueDate: new Date(request.issueDate), maturityDate: new Date(request.maturityDate),
-      ledgerState: result.state, ledgerVersion: result.ledgerVersion, ledgerTxId: txId, registeredAt: new Date(),
+      ledgerState: result.state, ledgerVersion: result.ledgerVersion, ledgerTxId: committedTxId, registeredAt: new Date(),
     } });
     await tx.submissionVersion.update({ where: { id: version.id }, data: { registeredAssetId: request.assetId } });
     await tx.ledgerTransaction.update({ where: { idempotencyKey: attemptKey }, data: {
-      ledgerTransactionId: txId, submissionStatus: 'SUBMITTED', commitStatus: 'VALID', committedAt: new Date(),
+      ledgerTransactionId: committedTxId, submissionStatus: 'SUBMITTED', commitStatus: 'VALID', committedAt: new Date(),
     } });
     await tx.businessTransaction.update({ where: { id: request.operationId }, data: { workflowState: 'COMPLETED' } });
     await finish(tx, job, version.submission.revision, 'REGISTERED', details.organizationId);

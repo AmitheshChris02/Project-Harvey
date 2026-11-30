@@ -7,7 +7,7 @@ import type { AppRole } from '../types';
 
 const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET ?? 'dev-secret-change-me');
 const JWT_EXPIRY = '8h';
-const DEMO_STARTING_BALANCE_MINOR = 1_000_000_000n; // INR 1 crore in paise.
+const DEMO_STARTING_BALANCE_MINOR = 10_000_000n; // INR 1 crore.
 
 type AccountType = 'INDIVIDUAL' | 'ORGANIZATION';
 const accountRole = (accountType: AccountType): AppRole =>

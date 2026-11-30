@@ -9,6 +9,14 @@ export interface NavItem {
   label: string;
   icon: React.ReactNode;
   requiredPermission?: string;
+  /**
+   * Whether this link should also stay highlighted on a sub-route (e.g. `/marketplace/:id`
+   * staying on the "Marketplace" tab). Defaults to true (exact match only) — set it to
+   * false only when a deeper, unlisted sub-route genuinely belongs to this tab. Getting
+   * this wrong is what previously made two sidebar items (e.g. "My Invoices" and "Invoice
+   * Tokenization", both under `/invoices/...`) light up at once.
+   */
+  end?: boolean;
 }
 
 interface SidebarProps {
@@ -221,7 +229,7 @@ function DesktopNavLink({
   return (
     <NavLink
       to={item.to}
-      end={item.to === '/dashboard'}
+      end={item.end ?? true}
       title={collapsed ? item.label : undefined}
       className={({ isActive }) =>
         [
@@ -274,7 +282,7 @@ function MobileNavLink({
   return (
     <NavLink
       to={item.to}
-      end={item.to === '/dashboard'}
+      end={item.end ?? true}
       onClick={onNavigate}
       className={({ isActive }) =>
         ['nav-link', isActive ? 'active' : ''].filter(Boolean).join(' ')

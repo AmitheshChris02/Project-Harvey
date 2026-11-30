@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge, Button, Card, EmptyState, ErrorState, Input, Modal, Skeleton } from '../../components/ui';
 import { api, type Submission } from '../../services/api-client';
+import AssetLifecycle from './wizard/AssetLifecycle';
 
 const STATE_INFO: Record<string, { label: string; nextStep: string; tone: 'green' | 'amber' | 'red' | 'blue' }> = {
   UPLOADED: { label: 'Uploaded', nextStep: 'Extracting invoice data', tone: 'amber' },
@@ -28,6 +29,9 @@ export default function MyInvoicesPage() {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
   const [editingSub, setEditingSub] = useState<Submission | null>(null);
+  // Which registered invoice's lifecycle timeline is expanded (persists only in page state,
+  // since the goal here is just to make it reachable again from the persistent invoice list).
+  const [expandedAssetId, setExpandedAssetId] = useState<string | null>(null);
 
   const [draftFields, setDraftFields] = useState({
     invoiceNumber: 'INV-2026-0143',
@@ -35,7 +39,7 @@ export default function MyInvoicesPage() {
     payerName: 'Tata Motors',
     invoiceDate: '2026-11-01',
     dueDate: '2026-12-01',
-    amountMinor: '725000000',
+    amountMinor: '7250000', // ₹72,50,000 — amounts are stored and entered as whole rupees
     currency: 'INR',
   });
 
@@ -71,7 +75,7 @@ export default function MyInvoicesPage() {
       payerName: existing.payerName || 'Tata Motors Ltd',
       invoiceDate: existing.invoiceDate || '2026-11-01',
       dueDate: existing.dueDate || '2026-12-01',
-      amountMinor: existing.amountMinor || '725000000',
+      amountMinor: existing.amountMinor || '7250000',
       currency: 'INR',
     });
     setEditingSub(sub);
@@ -163,7 +167,8 @@ export default function MyInvoicesPage() {
                 sub.status === 'AWAITING_SIGNATURE';
 
               return (
-                <tr key={sub.id} className="border-t border-slate-100 hover:bg-slate-50/50">
+                <React.Fragment key={sub.id}>
+                <tr className="border-t border-slate-100 hover:bg-slate-50/50">
                   <td className="p-4 font-mono text-xs text-slate-700">{sub.id.slice(0, 8)}…</td>
                   <td className="p-4">
                     {sub.assetId ? (
@@ -178,12 +183,21 @@ export default function MyInvoicesPage() {
                     <Badge tone={info.tone}>{info.label}</Badge>
                     <p className="mt-1 text-xs text-slate-500">{info.nextStep}</p>
                     {sub.assetId && (
-                      <Link
-                        to={`/marketplace/${sub.assetId}`}
-                        className="mt-1.5 inline-block text-xs font-semibold text-teal-700 hover:underline"
-                      >
-                        Manage financing &amp; distribution →
-                      </Link>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-3">
+                        <Link
+                          to={`/marketplace/${sub.assetId}`}
+                          className="text-xs font-semibold text-teal-700 hover:underline"
+                        >
+                          Manage financing &amp; distribution →
+                        </Link>
+                        <button
+                          type="button"
+                          className="text-xs font-semibold text-slate-500 hover:underline"
+                          onClick={() => setExpandedAssetId(expandedAssetId === sub.assetId ? null : sub.assetId)}
+                        >
+                          {expandedAssetId === sub.assetId ? 'Hide lifecycle' : 'View lifecycle'}
+                        </button>
+                      </div>
                     )}
                   </td>
                   <td className="p-4 text-right">
@@ -222,6 +236,14 @@ export default function MyInvoicesPage() {
                     </div>
                   </td>
                 </tr>
+                {sub.assetId && expandedAssetId === sub.assetId && (
+                  <tr className="border-t border-slate-100 bg-slate-50/50">
+                    <td colSpan={4} className="p-4">
+                      <AssetLifecycle assetId={sub.assetId} />
+                    </td>
+                  </tr>
+                )}
+                </React.Fragment>
               );
             })}
           </tbody>
@@ -268,13 +290,13 @@ export default function MyInvoicesPage() {
             />
             <div className="sm:col-span-2">
               <Input
-                label="Amount (Minor units / Paise)"
+                label="Invoice Amount (₹)"
                 type="text"
                 value={draftFields.amountMinor}
                 onChange={(e) => setDraftFields({ ...draftFields, amountMinor: e.target.value })}
               />
               <p className="mt-1 text-xs text-slate-400">
-                e.g. 725000000 = ₹72,50,000.00
+                e.g. 7250000 = ₹72,50,000
               </p>
             </div>
           </div>

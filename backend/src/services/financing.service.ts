@@ -1,16 +1,24 @@
-// Post-valuation financing: one mandate per asset on one of three routes.
-//   PUBLIC            -> PUBLIC ledger offering of offeredUnits out of totalUnits (partial sale allowed).
-//   DIRECT            -> one named institution responds.
-//   ALL_INSTITUTIONS  -> every admitted financial institution may respond.
-// A positive institutional response is the bank's signed institutional purchase instruction for
-// the whole position. The seller selects one response, countersigns it as the sale approval, and
-// a SINGLE ledger offering is opened to that bank; settlement then runs on the shared worker.
+// Post-valuation financing: one mandate per asset, on one of five routes.
+//   PUBLIC            -> listed to every investor on the public marketplace.
+//   CUSTODIAN         -> listed, but only Citi (the custodian) may buy.
+//   DIRECT            -> listed, but only the one named financial institution may buy.
+//   ALL_INSTITUTIONS  -> listed, but only admitted financial institutions may buy.
+//   ALL               -> every channel at once: public investors on the marketplace, the
+//                        custodian and every admitted institution in their own "Direct Offers"
+//                        inbox — all drawing from the one shared pool of units.
+// Every route opens the SAME kind of ledger offering (chaincode mode "PUBLIC" — the only mode
+// that supports a per-unit price and partial fills; the chaincode's "SINGLE" mode is strictly
+// whole-position and price-less, so it cannot do what any of this needs). The routes differ only
+// in who is allowed to buy from the resulting listing — enforced here, before any ledger call —
+// and in which inbox(es) it's surfaced in. Multiple buyers can each take a portion; whatever's
+// left stays purchasable by anyone still eligible, exactly like the existing public marketplace
+// already works for investors.
 import { randomUUID } from 'node:crypto';
-import { Prisma, type Asset, type FinancingRequest } from '@prisma/client';
+import { Prisma, type Asset, type FinancingRequest, type MarketplaceListing } from '@prisma/client';
 import prisma from '../config/prisma';
-import { assetTypeLabel, channelId } from '../config/rail';
+import { assetTypeLabel } from '../config/rail';
 import { encodeGoBytes } from '../lib/canonical/go-json';
-import { OpenOfferingSpec, PurchaseInstructionSpec, ResaleListingSpec } from '../lib/canonical/specs';
+import { CloseOfferingSpec, OpenOfferingSpec, PurchaseInstructionSpec, ResaleListingSpec } from '../lib/canonical/specs';
 import { sha256Hex } from '../lib/crypto/digest';
 import type { AuthenticatedUser } from '../types';
 import { createAuditEvent } from '../utils/audit';
@@ -21,16 +29,20 @@ import { queueSettlement } from './settlement.service';
 import { originatorScope, SubmissionError } from './submission.service';
 
 export const PUBLIC_PURCHASE_DOMAIN = 'harvey.public-purchase.v1';
-export const INSTITUTIONAL_PURCHASE_DOMAIN = 'harvey.institutional-purchase.v1';
-export const INSTITUTIONAL_SALE_DOMAIN = 'harvey.institutional-sale.v1';
-const ACTIVE = ['OPEN', 'SELECTED', 'LISTED'];
 const MARKETABLE = ['VALUATION_ACCEPTED', 'ELIGIBLE_FOR_OFFERING'];
 const PURCHASE_TTL_MS = Number(process.env.PURCHASE_TTL_SECONDS ?? 900) * 1000;
 const rfc3339 = (date: Date) => date.toISOString().replace(/\.\d{3}Z$/, 'Z');
 const wholeSeconds = (date: Date) => new Date(Math.floor(date.getTime() / 1000) * 1000);
 
+export type Route = 'PUBLIC' | 'DIRECT' | 'ALL_INSTITUTIONS' | 'CUSTODIAN' | 'ALL';
+export type Eligibility = 'PUBLIC' | 'SPECIFIC' | 'INSTITUTION' | 'CUSTODIAN' | 'ALL';
+const ELIGIBILITY_BY_ROUTE: Record<Route, Eligibility> = {
+  PUBLIC: 'PUBLIC', DIRECT: 'SPECIFIC', ALL_INSTITUTIONS: 'INSTITUTION', CUSTODIAN: 'CUSTODIAN', ALL: 'ALL',
+};
+const CUSTODIAN_PARTICIPANT_ID = 'citi';
+
 export type RequestInput = {
-  route: 'PUBLIC' | 'DIRECT' | 'ALL_INSTITUTIONS'; expiresAt: string; expectedLedgerVersion: string;
+  route: Route; expiresAt: string; expectedLedgerVersion: string;
   totalUnits?: string; offeredUnits?: string; institutionId?: string;
 };
 
@@ -84,6 +96,15 @@ async function acceptedValuation(assetId: string) {
   return valuation;
 }
 
+/** Every admitted financial institution, for the seller's "pick a specific institution" picker. */
+export async function listInstitutions(channelId: string, excludeParticipantId?: string) {
+  const rows = await prisma.ledgerParticipant.findMany({
+    where: { channelId, admitted: true, financialInstitution: true, ...(excludeParticipantId ? { participantId: { not: excludeParticipantId } } : {}) },
+    orderBy: { participantId: 'asc' },
+  });
+  return rows.map((r) => ({ participantId: r.participantId }));
+}
+
 // ------------------------------------------------------------------ seller chooses a route
 
 export async function createFinancingRequest(user: AuthenticatedUser, assetId: string, input: RequestInput, idempotencyKey?: string) {
@@ -107,6 +128,7 @@ export async function createFinancingRequest(user: AuthenticatedUser, assetId: s
   const face = asset.faceValueMinor;
   let total: bigint;
   let offered: bigint;
+  let directInstitutionId: string | null = null;
   if (input.route === 'PUBLIC') {
     total = BigInt(input.totalUnits ?? '0');
     offered = BigInt(input.offeredUnits ?? '0');
@@ -114,11 +136,33 @@ export async function createFinancingRequest(user: AuthenticatedUser, assetId: s
       throw new SubmissionError(422, 'INVALID_SUPPLY', 'Offered units must fit within total units and match any issued supply');
     }
   } else {
-    // Whole-position routes sell every unit together. Never collapse an issued supply: use it as is,
-    // and use a one-unit position only where Citi's valuation bounds allow it.
-    total = asset.totalUnits ?? 1n;
-    offered = total;
-    if (input.institutionId === seller.participantId) throw new SubmissionError(422, 'INVALID_INSTITUTION', 'The seller cannot finance itself');
+    // Every other route opens a position out of the custodian's valued supply — whatever a buyer
+    // doesn't take stays available to the next eligible buyer, same as the public marketplace.
+    // Never collapse an already-issued supply: use it as is; otherwise use the custodian's own
+    // maximum divisible units, not an arbitrary single unit.
+    total = asset.totalUnits ?? valuation.maxUnits!;
+    if (asset.totalUnits !== null) {
+      // The position size was already fixed by an earlier offering (possibly on a different
+      // route, now closed) — re-offering only covers whatever the seller still holds free, not
+      // the original full position again, since some may already belong to other holders.
+      const holding = await prisma.holding.findUnique({ where: { assetId_holderParticipantId: { assetId, holderParticipantId: seller.participantId } } });
+      offered = holding ? holding.ownedUnits - holding.lockedUnits : 0n;
+      if (offered <= 0n) throw new SubmissionError(409, 'INSUFFICIENT_FREE_UNITS', 'The seller does not hold enough free units');
+    } else {
+      offered = total;
+    }
+    if (input.route === 'DIRECT') {
+      if (!input.institutionId) throw new SubmissionError(422, 'INVALID_INSTITUTION', 'Name an admitted financial institution');
+      if (input.institutionId === seller.participantId) throw new SubmissionError(422, 'INVALID_INSTITUTION', 'The seller cannot finance itself');
+      const bank = await prisma.ledgerParticipant.findUnique({ where: { channelId_participantId: { channelId: seller.channelId, participantId: input.institutionId } } });
+      if (!bank?.admitted || !bank.financialInstitution) throw new SubmissionError(422, 'INVALID_INSTITUTION', 'Name an admitted financial institution');
+      directInstitutionId = input.institutionId;
+    } else if (input.route === 'CUSTODIAN') {
+      if (seller.participantId === CUSTODIAN_PARTICIPANT_ID) throw new SubmissionError(422, 'INVALID_INSTITUTION', 'The seller cannot finance itself');
+      const custodian = await prisma.ledgerParticipant.findUnique({ where: { channelId_participantId: { channelId: seller.channelId, participantId: CUSTODIAN_PARTICIPANT_ID } } });
+      if (!custodian?.admitted || !custodian.financialInstitution) throw new SubmissionError(500, 'CUSTODIAN_UNAVAILABLE', 'The custodian is not configured as a financial institution');
+      directInstitutionId = CUSTODIAN_PARTICIPANT_ID;
+    }
   }
   if (total < valuation.minUnits! || total > valuation.maxUnits! || face % total !== 0n) {
     throw new SubmissionError(422, input.route === 'PUBLIC' ? 'INVALID_SUPPLY' : 'INSTITUTIONAL_SUPPLY_NOT_ELIGIBLE',
@@ -130,10 +174,6 @@ export async function createFinancingRequest(user: AuthenticatedUser, assetId: s
       throw new SubmissionError(409, 'INSUFFICIENT_FREE_UNITS', 'The seller does not hold enough free units');
     }
   }
-  if (input.route === 'DIRECT') {
-    const bank = await prisma.ledgerParticipant.findUnique({ where: { channelId_participantId: { channelId: seller.channelId, participantId: input.institutionId! } } });
-    if (!bank?.admitted || !bank.financialInstitution) throw new SubmissionError(422, 'INVALID_INSTITUTION', 'Name an admitted financial institution');
-  }
 
   const id = randomUUID();
   let request: FinancingRequest;
@@ -141,9 +181,9 @@ export async function createFinancingRequest(user: AuthenticatedUser, assetId: s
     request = await prisma.$transaction(async (tx) => {
       const row = await tx.financingRequest.create({ data: {
         id, assetId, sellerParticipantId: seller.participantId, route: input.route, totalUnits: total, offeredUnits: offered,
-        directInstitutionId: input.route === 'DIRECT' ? input.institutionId : null, currency: asset.currency, expiresAt,
+        directInstitutionId, currency: asset.currency, expiresAt,
         expectedLedgerVersion: input.expectedLedgerVersion, ledgerOfferingId: `offer-${id}`, idempotencyKey: key, createdBy: user.id,
-        status: input.route === 'PUBLIC' ? 'SELECTED' : 'OPEN', operationId: input.route === 'PUBLIC' ? randomUUID() : null,
+        status: 'SELECTED', operationId: randomUUID(),
       } });
       await createAuditEvent(tx, { actor: user.id, organizationId: user.organizationId, action: 'FINANCING_REQUESTED',
         resourceType: 'FinancingRequest', resourceId: id, outcome: input.route });
@@ -155,7 +195,8 @@ export async function createFinancingRequest(user: AuthenticatedUser, assetId: s
     }
     throw error;
   }
-  if (request.route !== 'PUBLIC') return requestView(request);
+  // Every route opens the ledger offering immediately — there is no longer a separate
+  // "institution accepts, seller selects a winner" step to wait on.
   const opened = await openOffering(user, request);
   if (opened.status >= 400) await releaseMandate(id);
   return opened.status === 200 ? requestView(await prisma.financingRequest.findUniqueOrThrow({ where: { id } }), opened.body) : opened;
@@ -166,21 +207,21 @@ async function releaseMandate(id: string) {
   await prisma.financingRequest.updateMany({ where: { id, status: 'SELECTED' }, data: { status: 'FAILED' } });
 }
 
-/** Opens the ledger offering for a PUBLIC mandate or a selected institutional response. Resumable. */
+/** Opens the ledger offering for a financing request, on whichever route. Resumable. */
 export async function openOffering(user: AuthenticatedUser, request: FinancingRequest): Promise<ActionResponse> {
   const asset = await prisma.asset.findUniqueOrThrow({ where: { assetId: request.assetId } });
   const valuation = await acceptedValuation(asset.assetId);
-  const single = request.route !== 'PUBLIC';
-  const response = single ? await prisma.financingResponse.findUniqueOrThrow({ where: { id: request.selectedResponseId! } }) : null;
+  const eligibility = ELIGIBILITY_BY_ROUTE[request.route as Route] ?? 'PUBLIC';
   const offering = {
     operationId: request.operationId!, assetId: asset.assetId, expectedLedgerVersion: asset.ledgerVersion,
-    offeringId: request.ledgerOfferingId, valuationId: valuation.valuationId, mode: single ? 'SINGLE' : 'PUBLIC',
+    offeringId: request.ledgerOfferingId, valuationId: valuation.valuationId, mode: 'PUBLIC',
     totalUnits: request.totalUnits.toString(), offeredUnits: request.offeredUnits.toString(), closesAt: rfc3339(request.expiresAt),
-    ...(single ? { inviteeId: response!.institutionParticipantId } : {}),
+    // Eligibility (who may buy) is enforced by this backend before any ledger call, never by the
+    // chaincode's own offer record — PUBLIC-mode offers must not carry an invitee at all.
   };
   const result = await executeAssetAction({
     user, asset, participantId: request.sellerParticipantId, type: 'OPEN_OFFERING', fn: 'OpenOffering', spec: OpenOfferingSpec,
-    request: offering, terms: { requestId: request.id, route: request.route },
+    request: offering, terms: { requestId: request.id, route: request.route, eligibility },
     projection: ({ request: r }) => ({ totalUnits: BigInt(r.totalUnits) }),
     prepare: async () => {
       const holding = await evaluate('QueryContract', 'ReadHolding', asset.assetId, request.sellerParticipantId);
@@ -192,8 +233,9 @@ export async function openOffering(user: AuthenticatedUser, request: FinancingRe
         where: { assetId_ledgerOfferingId: { assetId: asset.assetId, ledgerOfferingId: r.offeringId } }, update: {},
         create: {
           assetId: asset.assetId, ledgerOfferingId: r.offeringId, saleRoute: request.route, sellerParticipantId: request.sellerParticipantId,
-          inviteeParticipantId: r.inviteeId ?? null, listedUnits: BigInt(r.offeredUnits), availableUnits: BigInt(r.offeredUnits),
-          reservedUnits: 0n, unitPriceMinor: single ? null : valuation.unitPriceMinor, dealTotalMinor: response?.quoteTotalMinor ?? null,
+          eligibility, inviteeParticipantId: request.directInstitutionId ?? null,
+          listedUnits: BigInt(r.offeredUnits), availableUnits: BigInt(r.offeredUnits),
+          reservedUnits: 0n, unitPriceMinor: valuation.unitPriceMinor, dealTotalMinor: null,
           currency: asset.currency, status: 'OPEN', expiresAt: request.expiresAt, ledgerTxId: ctx.txId,
         },
       });
@@ -203,44 +245,51 @@ export async function openOffering(user: AuthenticatedUser, request: FinancingRe
           update: data, create: { assetId: asset.assetId, holderParticipantId: request.sellerParticipantId, ...data } });
       }
       await tx.financingRequest.update({ where: { id: request.id }, data: { status: 'LISTED' } });
-      if (response) await startInstitutionalSettlement(tx, request, response.id, r.offeringId);
     },
     extraBody: (ctx) => ({ offeringId: ctx.request.offeringId }),
   });
   return result;
 }
 
-async function startInstitutionalSettlement(tx: Prisma.TransactionClient, request: FinancingRequest, purchaseId: string, offeringId: string) {
-  const listing = await tx.marketplaceListing.findUniqueOrThrow({ where: { assetId_ledgerOfferingId: { assetId: request.assetId, ledgerOfferingId: offeringId } } });
-  await tx.marketplaceOrder.create({ data: { id: purchaseId, listingId: listing.id, status: 'PENDING' } });
-  await tx.purchaseConsent.update({ where: { id: purchaseId }, data: { orderId: purchaseId } });
-  await tx.settlementWorkflow.create({ data: { id: purchaseId } });
-  await queueSettlement(tx, purchaseId);
+/**
+ * Closes the seller's own open offering early, releasing whatever units weren't bought back to
+ * their free holding. The chaincode allows only one active offering per asset at a time — this
+ * is how the seller frees that slot to immediately open a new financing request on a different
+ * route for the units that are left, without waiting for the original one to expire.
+ */
+export async function closeOffering(user: AuthenticatedUser, assetId: string, offeringId: string): Promise<ActionResponse> {
+  const seller = await participantOf(user);
+  const asset = await prisma.asset.findUniqueOrThrow({ where: { assetId } });
+  const listing = await prisma.marketplaceListing.findUnique({ where: { assetId_ledgerOfferingId: { assetId, ledgerOfferingId: offeringId } } });
+  if (!listing) throw new SubmissionError(404, 'OFFERING_NOT_FOUND', 'Offering not found');
+  if (listing.sellerParticipantId !== seller.participantId) throw new SubmissionError(403, 'FORBIDDEN', 'Only the seller can close this offering');
+  if (listing.status !== 'OPEN') throw new SubmissionError(409, 'OFFERING_NOT_OPEN', 'The offering is already closed');
+  const request = { operationId: randomUUID(), assetId, expectedLedgerVersion: asset.ledgerVersion, offeringId };
+  return executeAssetAction({
+    user, asset, participantId: seller.participantId, type: `CLOSE_OFFERING:${offeringId}`, fn: 'CloseOffering', spec: CloseOfferingSpec,
+    request, terms: {}, projection: () => ({}),
+    prepare: async () => {
+      const holding = await evaluate('QueryContract', 'ReadHolding', assetId, seller.participantId);
+      return holding.ok ? holding.value : null;
+    },
+    afterCommit: async (tx, ctx, holding: any) => {
+      if (holding) {
+        await tx.holding.update({ where: { assetId_holderParticipantId: { assetId, holderParticipantId: seller.participantId } },
+          data: { ownedUnits: BigInt(holding.ownedUnits), lockedUnits: BigInt(holding.lockedUnits), ledgerTxId: ctx.txId } });
+      }
+      await tx.marketplaceListing.update({ where: { id: listing.id }, data: { status: 'CLOSED', availableUnits: 0n } });
+      await tx.financingRequest.updateMany({ where: { assetId, ledgerOfferingId: offeringId }, data: { status: 'CLOSED' } });
+    },
+  });
 }
 
-// ------------------------------------------------------------------ bank inbox, shared board and responses
-
-export async function listForInstitution(user: AuthenticatedUser, scope: 'direct' | 'all-institutions') {
-  const bank = await institution(user);
-  await expireRequests();
-  const rows = await prisma.financingRequest.findMany({
-    where: scope === 'direct'
-      ? { route: 'DIRECT', directInstitutionId: bank.participantId }
-      : { route: 'ALL_INSTITUTIONS', sellerParticipantId: { not: bank.participantId }, status: { in: ACTIVE } },
-    include: { asset: true, responses: { where: { institutionParticipantId: bank.participantId } } },
-    orderBy: { createdAt: 'desc' }, take: 100,
-  });
-  return { items: rows.map((r) => {
-    const own = r.responses[0];
-    const open = r.status === 'OPEN' && r.expiresAt > new Date() && own?.decision !== 'DECLINED';
-    return {
-      requestId: r.id, route: r.route, status: r.status, seller: r.sellerParticipantId, expiresAt: r.expiresAt.toISOString(),
-      asset: assetSummary(r.asset), totalUnits: r.totalUnits.toString(), currency: r.currency,
-      responseState: own ? { responseId: own.id, decision: own.decision, status: own.status,
-        quoteTotalMinor: own.quoteTotalMinor?.toString() ?? null, expiresAt: own.quoteExpiresAt?.toISOString() ?? null } : null,
-      allowedActions: open ? [{ code: 'RESPOND', method: 'POST', href: `/api/financing-requests/${r.id}/responses` }] : [],
-    };
-  }) };
+function requestView(r: FinancingRequest, ledger?: Record<string, unknown>): ActionResponse {
+  return { status: ledger || r.status !== 'SELECTED' ? 200 : 201, body: {
+    requestId: r.id, assetId: r.assetId, route: r.route, status: r.status, totalUnits: r.totalUnits.toString(),
+    offeredUnits: r.offeredUnits.toString(), expiresAt: r.expiresAt.toISOString(), offeringId: r.ledgerOfferingId,
+    operationId: r.operationId, directInstitutionId: r.directInstitutionId,
+    ...(ledger ? { ledgerTxId: ledger.ledgerTxId, ledgerVersion: ledger.ledgerVersion, state: ledger.state } : {}),
+  } };
 }
 
 const assetSummary = (a: Asset) => ({
@@ -248,172 +297,138 @@ const assetSummary = (a: Asset) => ({
   issueDate: a.issueDate.toISOString().slice(0, 10), maturityDate: a.maturityDate.toISOString().slice(0, 10),
 });
 
-export async function respond(user: AuthenticatedUser, requestId: string, input: {
-  decision: 'ACCEPTED' | 'DECLINED'; quoteTotalMinor?: string; currency?: string; expiresAt?: string; reasonCode?: string;
-}) {
-  const bank = await institution(user);
-  await expireRequests();
-  const request = await prisma.financingRequest.findUnique({ where: { id: requestId } });
-  const eligible = request && ((request.route === 'DIRECT' && (request.directInstitutionId === bank.participantId || bank.participantId === 'citi')) ||
-    (request.route === 'ALL_INSTITUTIONS' && request.sellerParticipantId !== bank.participantId));
-  if (!request || !eligible) throw new SubmissionError(404, 'REQUEST_NOT_FOUND', 'Financing request not found');
-  if (request.status !== 'OPEN') throw new SubmissionError(409, 'REQUEST_CLOSED', `The request is ${request.status}`);
-  const prior = await prisma.financingResponse.findUnique({ where: { requestId_institutionParticipantId: { requestId, institutionParticipantId: bank.participantId } } });
-  if (prior?.decision === 'DECLINED') throw new SubmissionError(409, 'RESPONSE_FINAL', 'A decline ends this institution\'s participation');
-  const id = prior?.id ?? randomUUID();
-  let data: Prisma.FinancingResponseUncheckedCreateInput;
-  if (input.decision === 'DECLINED') {
-    data = { id, requestId, institutionParticipantId: bank.participantId, decision: 'DECLINED', reasonCode: input.reasonCode, createdBy: user.id };
-  } else {
-    const now = Date.now();
-    const reqExpMs = request.expiresAt.getTime();
-    let targetTime = input.expiresAt ? new Date(input.expiresAt).getTime() : (now + 3600_000);
-    if (isNaN(targetTime) || targetTime <= now || targetTime >= reqExpMs) {
-      targetTime = Math.max(now + 30_000, reqExpMs - 60_000);
-    }
-    const expires = wholeSeconds(new Date(targetTime));
-    const currency = input.currency ?? request.currency;
+// `listedUnits - availableUnits` is NOT how many actually sold once a listing has been closed
+// early (see closeOffering): both our DB and the chaincode itself zero availableUnits on close,
+// which would otherwise make "sold" look like the full listedUnits even when most were returned
+// to the seller unsold. The only reliable number is the sum of units from purchases that actually
+// settled (ownership transferred), so this batch-fetches that per listing.
+const TRANSFERRED_STATES = ['TRANSFERRED', 'RELEASED', 'COMPLETED'];
+async function soldUnitsByListing(listingIds: string[]): Promise<Map<string, bigint>> {
+  if (!listingIds.length) return new Map();
+  const orders = await prisma.marketplaceOrder.findMany({
+    where: { listingId: { in: listingIds } },
+    include: { purchaseConsent: { include: { settlement: true } } },
+  });
+  const sums = new Map<string, bigint>();
+  for (const o of orders) {
+    const state = o.purchaseConsent?.settlement?.state;
+    if (!state || !TRANSFERRED_STATES.includes(state)) continue;
+    sums.set(o.listingId, (sums.get(o.listingId) ?? 0n) + (o.purchaseConsent?.units ?? 0n));
+  }
+  return sums;
+}
 
-    if (!input.quoteTotalMinor || currency !== request.currency || !(expires.getTime() > now) || expires.getTime() > reqExpMs) {
-      throw new SubmissionError(422, 'INVALID_QUOTE', 'A positive response needs a whole-position amount in the asset currency and an expiry before the request expiry');
-    }
-    const keyId = await participantKeyId(bank.channelId, bank.participantId);
-    const instruction = {
-      channelId: bank.channelId, purchaseId: id, offeringId: request.ledgerOfferingId, assetId: request.assetId,
-      buyerId: bank.participantId, sellerId: request.sellerParticipantId, units: request.totalUnits.toString(), unitPriceMinor: '',
-      totalMinor: input.quoteTotalMinor, currency: request.currency, expiresAt: rfc3339(expires), keyId,
+/** Per-buyer breakdown of a listing's settled purchases — who bought how many units, at what cost. */
+async function buyersByListing(listingIds: string[]): Promise<Map<string, Array<{ participantId: string; units: string; totalMinor: string }>>> {
+  if (!listingIds.length) return new Map();
+  const orders = await prisma.marketplaceOrder.findMany({
+    where: { listingId: { in: listingIds } },
+    include: { purchaseConsent: { include: { settlement: true } } },
+  });
+  const byListing = new Map<string, Array<{ participantId: string; units: string; totalMinor: string }>>();
+  for (const o of orders) {
+    const consent = o.purchaseConsent;
+    if (!consent || !consent.settlement || !TRANSFERRED_STATES.includes(consent.settlement.state)) continue;
+    const rows = byListing.get(o.listingId) ?? [];
+    rows.push({ participantId: consent.buyerParticipantId, units: consent.units.toString(), totalMinor: consent.totalMinor.toString() });
+    byListing.set(o.listingId, rows);
+  }
+  return byListing;
+}
+
+const listingView = (l: MarketplaceListing, soldUnits: bigint, buyers: Array<{ participantId: string; units: string; totalMinor: string }> = []) => ({
+  offeringId: l.ledgerOfferingId, status: l.status, eligibility: l.eligibility,
+  listedUnits: l.listedUnits.toString(), availableUnits: l.availableUnits.toString(),
+  soldUnits: soldUnits.toString(), unitPriceMinor: l.unitPriceMinor?.toString() ?? null,
+  currency: l.currency, expiresAt: l.expiresAt.toISOString(), buyers,
+});
+
+/**
+ * Every financing round this asset has ever been offered on — most recent first. The seller can
+ * close one round early to open another on a different route (see closeOffering), so an asset
+ * commonly has several: each one is its own card of "how much sold, on which channel, at what
+ * price", not just whatever is open right now.
+ */
+export async function assetFinancingHistory(assetId: string) {
+  const requests = await prisma.financingRequest.findMany({ where: { assetId }, orderBy: { createdAt: 'desc' } });
+  if (!requests.length) return [];
+  const listings = await prisma.marketplaceListing.findMany({
+    where: { assetId, ledgerOfferingId: { in: requests.map((r) => r.ledgerOfferingId) } },
+  });
+  const listingByOfferingId = new Map(listings.map((l) => [l.ledgerOfferingId, l]));
+  const soldByListingId = await soldUnitsByListing(listings.map((l) => l.id));
+  const buyersByListingId = await buyersByListing(listings.map((l) => l.id));
+  return requests.map((request) => {
+    const listing = listingByOfferingId.get(request.ledgerOfferingId);
+    return {
+      requestId: request.id, route: request.route, status: request.status,
+      offeringId: request.ledgerOfferingId, operationId: request.operationId,
+      totalUnits: request.totalUnits.toString(), expiresAt: request.expiresAt.toISOString(),
+      directInstitutionId: request.directInstitutionId,
+      listing: listing ? listingView(listing, soldByListingId.get(listing.id) ?? 0n, buyersByListingId.get(listing.id) ?? []) : null,
     };
-    const payload = encodeGoBytes(PurchaseInstructionSpec, instruction);
-    const signed = await signAsParticipant(bank.channelId, bank.participantId, INSTITUTIONAL_PURCHASE_DOMAIN, payload, keyId);
-    data = { id, requestId, institutionParticipantId: bank.participantId, decision: 'ACCEPTED', quoteTotalMinor: BigInt(input.quoteTotalMinor),
-      currency: request.currency, quoteExpiresAt: expires, keyId, payload, payloadHash: sha256Hex(payload),
-      signature: Buffer.from(signed.signatureBase64, 'base64'), createdBy: user.id };
-  }
-  await prisma.$transaction(async (tx) => {
-    const { id: _id, requestId: _r, institutionParticipantId: _i, ...update } = data;
-    await tx.financingResponse.upsert({ where: { requestId_institutionParticipantId: { requestId, institutionParticipantId: bank.participantId } },
-      create: data, update: { ...update, status: 'CURRENT' } });
-    // A direct decline ends the mandate; on the shared board other banks may still respond.
-    if (input.decision === 'DECLINED' && request.route === 'DIRECT') {
-      await tx.financingRequest.updateMany({ where: { id: requestId, status: 'OPEN' }, data: { status: 'DECLINED' } });
-    }
-    await createAuditEvent(tx, { actor: user.id, organizationId: user.organizationId, action: 'FINANCING_RESPONSE',
-      resourceType: 'FinancingRequest', resourceId: requestId, outcome: input.decision });
   });
-  return { responseId: id, requestId, decision: input.decision, quoteTotalMinor: input.quoteTotalMinor ?? null,
-    currency: data.currency ?? null, expiresAt: data.quoteExpiresAt ? new Date(data.quoteExpiresAt).toISOString() : null };
 }
 
-async function sellerRequest(user: AuthenticatedUser, requestId: string) {
+/** The most recent round only — kept for callers that just need "what's happening right now". */
+export async function assetFinancingSummary(assetId: string) {
+  const [latest] = await assetFinancingHistory(assetId);
+  return latest ?? null;
+}
+
+/** The seller's own financing requests across every asset, for their "Direct Offers" page. */
+export async function listMine(user: AuthenticatedUser) {
   const seller = await participantOf(user);
-  const request = await prisma.financingRequest.findUnique({ where: { id: requestId } });
-  if (!request || request.sellerParticipantId !== seller.participantId) throw new SubmissionError(404, 'REQUEST_NOT_FOUND', 'Financing request not found');
-  return request;
-}
-
-async function viewableRequest(user: AuthenticatedUser, requestId: string) {
-  const participant = await participantOf(user);
-  const request = await prisma.financingRequest.findUnique({
-    where: { id: requestId },
+  await expireRequests();
+  const rows = await prisma.financingRequest.findMany({
+    where: { sellerParticipantId: seller.participantId },
     include: { asset: true },
+    orderBy: { createdAt: 'desc' }, take: 100,
   });
-  if (!request) throw new SubmissionError(404, 'REQUEST_NOT_FOUND', 'Financing request not found');
-  const isSeller = request.sellerParticipantId === participant.participantId;
-  const isDirect = request.route === 'DIRECT' && (request.directInstitutionId === participant.participantId || participant.participantId === 'citi');
-  const isAll = request.route === 'ALL_INSTITUTIONS' && participant.financialInstitution;
-  const isPublic = request.route === 'PUBLIC';
-  if (!isSeller && !isDirect && !isAll && !isPublic) {
-    throw new SubmissionError(403, 'FORBIDDEN', 'Access to this financing request is restricted');
-  }
-  return { request, isSeller, participant };
+  const listings = await prisma.marketplaceListing.findMany({
+    where: { assetId: { in: rows.map((r) => r.assetId) }, ledgerOfferingId: { in: rows.map((r) => r.ledgerOfferingId) } },
+  });
+  const listingByOfferingId = new Map(listings.map((l) => [l.ledgerOfferingId, l]));
+  const soldByListingId = await soldUnitsByListing(listings.map((l) => l.id));
+  const buyersByListingId = await buyersByListing(listings.map((l) => l.id));
+  return { items: rows.map((r) => {
+    const listing = listingByOfferingId.get(r.ledgerOfferingId);
+    return {
+      requestId: r.id, assetId: r.assetId, route: r.route, status: r.status, asset: assetSummary(r.asset),
+      directInstitutionId: r.directInstitutionId, expiresAt: r.expiresAt.toISOString(),
+      listing: listing ? listingView(listing, soldByListingId.get(listing.id) ?? 0n, buyersByListingId.get(listing.id) ?? []) : null,
+    };
+  }) };
 }
 
-export async function listResponses(user: AuthenticatedUser, requestId: string) {
-  await expireRequests();
-  const { request, isSeller, participant } = await viewableRequest(user, requestId);
-  const responses = await prisma.financingResponse.findMany({
+// ------------------------------------------------------------------ institution inbox
+
+/** Listings an institution is eligible to buy from but that aren't on the open public page. */
+export async function listForInstitution(user: AuthenticatedUser, scope: 'direct' | 'all-institutions') {
+  const bank = await institution(user);
+  const listings = await prisma.marketplaceListing.findMany({
     where: {
-      requestId,
-      ...(isSeller ? {} : { institutionParticipantId: participant.participantId }),
+      sellerParticipantId: { not: bank.participantId },
+      // An "ALL" (multi-channel) listing is open to every channel at once — it belongs in both
+      // the custodian/direct inbox and the all-institutions board, on top of the public page.
+      OR: scope === 'direct'
+        ? [{ eligibility: { in: ['SPECIFIC', 'CUSTODIAN'] }, inviteeParticipantId: bank.participantId }, { eligibility: 'ALL' }]
+        : [{ eligibility: 'INSTITUTION' }, { eligibility: 'ALL' }],
     },
-    orderBy: { createdAt: 'asc' },
+    include: { asset: true },
+    orderBy: { createdAt: 'desc' }, take: 100,
   });
-  const now = new Date();
-  return {
-    requestId,
-    status: request.status,
-    selectedResponseId: request.selectedResponseId,
-    assetId: request.assetId,
-    totalUnits: request.totalUnits.toString(),
-    faceValueMinor: request.asset?.faceValueMinor ? request.asset.faceValueMinor.toString() : null,
-    currency: request.currency,
-    expiresAt: request.expiresAt.toISOString(),
-    items: responses.map((r) => {
-      const selectable = request.status === 'OPEN' && r.decision === 'ACCEPTED' && r.status === 'CURRENT' && r.quoteExpiresAt! > now;
-      return {
-        responseId: r.id,
-        institutionId: r.institutionParticipantId,
-        decision: r.decision,
-        status: r.status,
-        quoteTotalMinor: r.quoteTotalMinor?.toString() ?? null,
-        currency: r.currency,
-        expiresAt: r.quoteExpiresAt?.toISOString() ?? null,
-        units: request.totalUnits.toString(),
-        allowedActions: isSeller && selectable ? [{ code: 'SELECT', method: 'POST', href: `/api/financing-requests/${requestId}/selection` }] : [],
-      };
-    }),
-  };
-}
-
-/** Seller selects one response with explicit consent. One winner is enforced transactionally. */
-export async function select(user: AuthenticatedUser, requestId: string, responseId: string) {
-  await expireRequests();
-  const request = await sellerRequest(user, requestId);
-  if (request.status === 'SELECTED' && request.selectedResponseId === responseId) return resumeSelection(user, request); // crash resume
-  if (request.status !== 'OPEN') throw new SubmissionError(409, 'REQUEST_CLOSED', `The request is ${request.status}`);
-  const response = await prisma.financingResponse.findUnique({ where: { id: responseId } });
-  if (!response || response.requestId !== requestId || response.decision !== 'ACCEPTED' || response.status !== 'CURRENT' ||
-      !response.payload || !response.signature || !(response.quoteExpiresAt! > new Date())) {
-    throw new SubmissionError(422, 'RESPONSE_NOT_SELECTABLE', 'Select a current, unexpired positive quote');
-  }
-  const payload = Buffer.from(response.payload);
-  const sale = await signAsParticipant(channelId(), request.sellerParticipantId, INSTITUTIONAL_SALE_DOMAIN, payload);
-  const operationId = randomUUID();
-  await prisma.$transaction(async (tx) => {
-    // Persist the winner before submitting the ledger operation.
-    const won = await tx.financingRequest.updateMany({ where: { id: requestId, status: 'OPEN', selectedResponseId: null },
-      data: { status: 'SELECTED', selectedResponseId: responseId, operationId } });
-    if (!won.count) throw new SubmissionError(409, 'ALREADY_SELECTED', 'Another selection already won');
-    await tx.financingResponse.update({ where: { id: responseId }, data: { status: 'SELECTED' } });
-    await tx.financingResponse.updateMany({ where: { requestId, id: { not: responseId }, decision: 'ACCEPTED' }, data: { status: 'NOT_SELECTED' } });
-    const instruction = JSON.parse(payload.toString('utf8'));
-    await tx.purchaseConsent.create({ data: {
-      id: responseId, channelId: instruction.channelId, assetId: request.assetId, ledgerOfferingId: request.ledgerOfferingId,
-      buyerParticipantId: response.institutionParticipantId, sellerParticipantId: request.sellerParticipantId,
-      units: request.totalUnits, totalMinor: response.quoteTotalMinor!, currency: response.currency!, buyerKeyId: response.keyId!,
-      sellerKeyId: sale.keyId, payload, payloadHash: sha256Hex(payload), buyerSignature: Buffer.from(response.signature!),
-      sellerSignature: Buffer.from(sale.signatureBase64, 'base64'), expiresAt: response.quoteExpiresAt!,
-    } });
-    await createAuditEvent(tx, { actor: user.id, organizationId: user.organizationId, action: 'FINANCING_SELECTED',
-      resourceType: 'FinancingRequest', resourceId: requestId, outcome: 'SELECTED', note: responseId });
+  const requests = await prisma.financingRequest.findMany({
+    where: { assetId: { in: listings.map((l) => l.assetId) }, ledgerOfferingId: { in: listings.map((l) => l.ledgerOfferingId) } },
   });
-  return resumeSelection(user, await prisma.financingRequest.findUniqueOrThrow({ where: { id: requestId } }));
-}
-
-async function resumeSelection(user: AuthenticatedUser, request: FinancingRequest) {
-  const opened = await openOffering(user, request);
-  if (opened.status >= 400) await releaseMandate(request.id);
-  if (opened.status !== 200) return opened;
-  return requestView(await prisma.financingRequest.findUniqueOrThrow({ where: { id: request.id } }), opened.body);
-}
-
-function requestView(r: FinancingRequest, ledger?: Record<string, unknown>): ActionResponse {
-  return { status: ledger || r.status !== 'OPEN' ? 200 : 201, body: {
-    requestId: r.id, assetId: r.assetId, route: r.route, status: r.status, totalUnits: r.totalUnits.toString(),
-    offeredUnits: r.offeredUnits.toString(), expiresAt: r.expiresAt.toISOString(), offeringId: r.ledgerOfferingId,
-    selectedResponseId: r.selectedResponseId, operationId: r.operationId,
-    ...(ledger ? { ledgerTxId: ledger.ledgerTxId, ledgerVersion: ledger.ledgerVersion, state: ledger.state } : {}),
-  } };
+  const requestByOfferingId = new Map(requests.map((r) => [r.ledgerOfferingId, r]));
+  const soldByListingId = await soldUnitsByListing(listings.map((l) => l.id));
+  const buyersByListingId = await buyersByListing(listings.map((l) => l.id));
+  return { items: listings.map((l) => ({
+    requestId: requestByOfferingId.get(l.ledgerOfferingId)?.id ?? null,
+    route: l.saleRoute, seller: l.sellerParticipantId, asset: assetSummary(l.asset),
+    ...listingView(l, soldByListingId.get(l.id) ?? 0n, buyersByListingId.get(l.id) ?? []),
+  })) };
 }
 
 // ------------------------------------------------------------------ public marketplace and purchases
@@ -421,7 +436,7 @@ function requestView(r: FinancingRequest, ledger?: Record<string, unknown>): Act
 export async function publicListings(filter: { assetTypeCode?: string; cursor?: string; limit: number }) {
   const now = new Date();
   const rows = await prisma.marketplaceListing.findMany({
-    where: { status: 'OPEN', saleRoute: 'PUBLIC', expiresAt: { gt: now }, availableUnits: { gt: 0n },
+    where: { status: 'OPEN', eligibility: { in: ['PUBLIC', 'ALL'] }, expiresAt: { gt: now }, availableUnits: { gt: 0n },
       ...(filter.assetTypeCode ? { asset: { assetTypeCode: filter.assetTypeCode } } : {}) },
     include: { asset: { include: { scheduledPayments: { where: { recordDate: { gte: new Date(now.toISOString().slice(0, 10)) } }, orderBy: { recordDate: 'asc' }, take: 1 } } } },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: filter.limit + 1,
@@ -436,7 +451,13 @@ export async function publicListings(filter: { assetTypeCode?: string; cursor?: 
         assetType: assetTypeLabel(l.asset.assetTypeCode), assetId: l.assetId, offeringId: l.ledgerOfferingId,
         sellerParticipantId: l.sellerParticipantId,
         unitPriceMinor: l.unitPriceMinor?.toString() ?? null, currency: l.currency, availableUnits: l.availableUnits.toString(),
-        listedUnits: l.listedUnits.toString(), faceValueMinor: l.asset.faceValueMinor.toString(),
+        listedUnits: l.listedUnits.toString(),
+        // The asset's fixed total position size — NOT this listing's own listedUnits, which is
+        // only however many units happen to be in this particular (possibly re-listed, partial)
+        // batch. faceValueMinor / totalUnits is what one unit redeems for at maturity; the
+        // frontend multiplies that by however many units a buyer is considering.
+        totalUnits: l.asset.totalUnits?.toString() ?? l.listedUnits.toString(),
+        faceValueMinor: l.asset.faceValueMinor.toString(),
         maturityDate: l.asset.maturityDate.toISOString().slice(0, 10), closesAt: l.expiresAt.toISOString(), cutoff: cutoff.toISOString(),
       };
     }),
@@ -444,13 +465,32 @@ export async function publicListings(filter: { assetTypeCode?: string; cursor?: 
   };
 }
 
+function checkEligible(listing: MarketplaceListing, buyerParticipantId: string, buyerIsInstitution: boolean) {
+  switch (listing.eligibility) {
+    case 'PUBLIC': return;
+    case 'CUSTODIAN':
+      if (buyerParticipantId !== listing.inviteeParticipantId) throw new SubmissionError(403, 'NOT_ELIGIBLE', 'Only the custodian may buy this offering');
+      return;
+    case 'SPECIFIC':
+      if (buyerParticipantId !== listing.inviteeParticipantId) throw new SubmissionError(403, 'NOT_ELIGIBLE', 'This offering was sent to a different institution');
+      return;
+    case 'INSTITUTION':
+      if (!buyerIsInstitution) throw new SubmissionError(403, 'NOT_ELIGIBLE', 'Only admitted financial institutions may buy this offering');
+      return;
+    default:
+      return;
+  }
+}
+
 export async function startPurchase(user: AuthenticatedUser, offeringId: string, unitsInput: string) {
   const buyer = await participantOf(user);
-  const listing = await prisma.marketplaceListing.findFirst({ where: { ledgerOfferingId: offeringId, saleRoute: 'PUBLIC' } });
+  const listing = await prisma.marketplaceListing.findFirst({ where: { ledgerOfferingId: offeringId } });
   if (!listing) throw new SubmissionError(404, 'OFFERING_NOT_FOUND', 'Offering not found');
   if (listing.status !== 'OPEN' || listing.expiresAt.getTime() <= Date.now() + 2000) throw new SubmissionError(409, 'OFFERING_NOT_OPEN', 'The offering is closed');
   if (listing.sellerParticipantId === buyer.participantId) throw new SubmissionError(422, 'BUYER_IS_SELLER', 'You cannot buy your own offering');
+  checkEligible(listing, buyer.participantId, buyer.financialInstitution);
   const units = BigInt(unitsInput);
+  if (units <= 0n) throw new SubmissionError(422, 'INVALID_UNITS', 'Choose at least 1 unit');
   if (units > listing.availableUnits) throw new SubmissionError(409, 'INSUFFICIENT_UNITS', `Only ${listing.availableUnits} units are available`);
   const total = units * listing.unitPriceMinor!;
   const purchaseId = randomUUID();
@@ -461,7 +501,9 @@ export async function startPurchase(user: AuthenticatedUser, offeringId: string,
     sellerId: listing.sellerParticipantId, units: units.toString(), unitPriceMinor: listing.unitPriceMinor!.toString(),
     totalMinor: total.toString(), currency: listing.currency, expiresAt: rfc3339(expires), keyId,
   };
-  // Buyer approval binds units, amount, currency, seller, offering and expiry.
+  // Buyer approval binds units, amount, currency, seller, offering and expiry. Every offering on
+  // this rail is opened in the chaincode's "PUBLIC" mode (see the module note above), so every
+  // buyer — investor or institution — signs under the same public-purchase domain.
   const payload = encodeGoBytes(PurchaseInstructionSpec, instruction);
   const signed = await signAsParticipant(buyer.channelId, buyer.participantId, PUBLIC_PURCHASE_DOMAIN, payload, keyId);
   await prisma.$transaction(async (tx) => {
@@ -520,20 +562,46 @@ export async function myHoldings(user: AuthenticatedUser) {
       include: { asset: true },
       orderBy: { updatedAt: 'desc' },
     });
+    // Each holder's share of principal/coupon payments is proportional to the units they own out
+    // of the asset's total — the same way real payout entitlements are computed at a record date.
+    const payments = await prisma.scheduledPayment.findMany({
+      where: { assetId: { in: rows.map((h) => h.assetId) } },
+      select: { assetId: true, kind: true, amountMinor: true },
+    });
+    const byAsset = new Map<string, { principal: bigint; coupon: bigint }>();
+    for (const p of payments) {
+      const entry = byAsset.get(p.assetId) ?? { principal: 0n, coupon: 0n };
+      if (p.kind === 'PRINCIPAL') entry.principal += p.amountMinor; else entry.coupon += p.amountMinor;
+      byAsset.set(p.assetId, entry);
+    }
     return {
-      items: rows.map((h) => ({
-        assetId: h.assetId,
-        assetType: assetTypeLabel(h.asset.assetTypeCode),
-        ownedUnits: h.ownedUnits.toString(),
-        lockedUnits: h.lockedUnits.toString(),
-        freeUnits: (h.ownedUnits - h.lockedUnits).toString(),
-        totalUnits: h.asset.totalUnits?.toString() ?? null,
-        currency: h.asset.currency,
-        assetState: h.asset.ledgerState,
-        ledgerVersion: h.asset.ledgerVersion,
-        maturityDate: h.asset.maturityDate.toISOString().slice(0, 10),
-        ledgerTxId: h.ledgerTxId,
-      })),
+      items: rows.map((h) => {
+        const totalUnits = h.asset.totalUnits;
+        const totals = byAsset.get(h.assetId);
+        // A formal payment schedule is optional for an invoice (it's a separate custodian-payout
+        // step) and may not exist yet even once units are already held — but the principal
+        // redemption is already fixed by face value, so fall back to that rather than show "—".
+        const share = !totalUnits || totalUnits <= 0n ? { maturityPayoutMinor: null, totalCouponMinor: null }
+          : totals && totals.principal > 0n
+          ? { maturityPayoutMinor: ((totals.principal * h.ownedUnits) / totalUnits).toString(),
+              totalCouponMinor: ((totals.coupon * h.ownedUnits) / totalUnits).toString() }
+          : { maturityPayoutMinor: ((h.asset.faceValueMinor * h.ownedUnits) / totalUnits).toString(),
+              totalCouponMinor: (totals?.coupon ?? 0n) > 0n ? (((totals?.coupon ?? 0n) * h.ownedUnits) / totalUnits).toString() : null };
+        return {
+          assetId: h.assetId,
+          assetType: assetTypeLabel(h.asset.assetTypeCode),
+          ownedUnits: h.ownedUnits.toString(),
+          lockedUnits: h.lockedUnits.toString(),
+          freeUnits: (h.ownedUnits - h.lockedUnits).toString(),
+          totalUnits: totalUnits?.toString() ?? null,
+          currency: h.asset.currency,
+          assetState: h.asset.ledgerState,
+          ledgerVersion: h.asset.ledgerVersion,
+          maturityDate: h.asset.maturityDate.toISOString().slice(0, 10),
+          ledgerTxId: h.ledgerTxId,
+          ...share,
+        };
+      }),
     };
   } catch (err) {
     return { items: [] };
@@ -569,7 +637,7 @@ export async function sellHolding(user: AuthenticatedUser, assetId: string, inpu
       await tx.holding.update({ where: { assetId_holderParticipantId: { assetId, holderParticipantId: seller.participantId } },
         data: { ownedUnits: BigInt(current.ownedUnits), lockedUnits: BigInt(current.lockedUnits), ledgerTxId: ctx.txId } });
       await tx.marketplaceListing.create({ data: { assetId, ledgerOfferingId: r.offeringId, sellerParticipantId: seller.participantId,
-        saleRoute: 'PUBLIC', currency: asset.currency, listedUnits: BigInt(r.units), availableUnits: BigInt(r.units), reservedUnits: 0n,
+        saleRoute: 'PUBLIC', eligibility: 'PUBLIC', currency: asset.currency, listedUnits: BigInt(r.units), availableUnits: BigInt(r.units), reservedUnits: 0n,
         unitPriceMinor: BigInt(r.unitPriceMinor), status: 'OPEN', expiresAt: new Date(r.closesAt), ledgerTxId: ctx.txId } });
     },
     extraBody: (ctx) => ({ offeringId: ctx.request.offeringId }),

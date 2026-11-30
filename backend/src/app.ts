@@ -18,6 +18,7 @@ import citiInvoiceRoutes from './routes/citi-invoices.routes';
 import workflowEventsRoutes from './routes/workflow-events.routes';
 import postValuationRoutes from './routes/post-valuation.routes';
 import citiOperationsRoutes from './routes/citi-operations.routes';
+import debugRoutes from './routes/debug.routes';
 
 const app = express();
 
@@ -40,6 +41,9 @@ app.use('/api/invoices', invoiceDetailsRoutes);
 app.use('/api/bonds/submissions', bondRoutes);
 app.use('/api/invoices/custodian', citiInvoiceRoutes);
 app.use('/api/workflow-events', workflowEventsRoutes);
+// Not linked from the frontend anywhere — hit it directly (curl, browser, or Swagger's
+// "Try it out") while signed in as a governance/admin account.
+app.use('/api/debug', debugRoutes);
 
 app.use(errorHandler);
 setupSwagger(app);

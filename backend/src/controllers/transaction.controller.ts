@@ -36,7 +36,13 @@ function mapTx(transaction: Prisma.BusinessTransactionGetPayload<{ include: type
 
 export async function listTransactions(req: Request, res: Response, next: NextFunction) {
   try {
+    // Scope to the caller's own organization/participants, same as getTransaction below —
+    // otherwise every org's dashboard counted every other org's transactions too.
+    const user = (req as Request & { user: AuthenticatedUser }).user;
+    const participants = await prisma.ledgerParticipant.findMany({ where: { organizationId: user.organizationId }, select: { participantId: true } });
+    const parties = [user.organizationId, ...participants.map((p) => p.participantId)];
     const txs = await prisma.businessTransaction.findMany({
+      where: { counterparties: { hasSome: parties } },
       include: transactionDetails,
       orderBy: { createdAt: 'desc' },
       take: 100,

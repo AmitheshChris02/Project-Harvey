@@ -12,7 +12,7 @@ import { authenticate } from '../middleware/authentication';
 import { authorize } from '../middleware/authorization';
 import { executeAssetAction } from '../services/asset-action.service';
 import {
-  createFinancingRequest, listForInstitution, listResponses, myHoldings, myOrders, sellHolding, publicListings, purchaseView, respond, select, startPurchase,
+  closeOffering, createFinancingRequest, listForInstitution, listInstitutions, listMine, myHoldings, myOrders, sellHolding, publicListings, purchaseView, startPurchase,
 } from '../services/financing.service';
 import { markCommitted, statusUrl, submitTracked } from '../services/ledger-call.service';
 import { participantKeyId, signAsParticipant } from '../services/participant-signer.service';
@@ -157,6 +157,8 @@ const requestInput = z.discriminatedUnion('route', [
   z.object({ route: z.literal('PUBLIC'), expiresAt: instant, expectedLedgerVersion: positive, totalUnits: positive, offeredUnits: positive }).strict(),
   z.object({ route: z.literal('DIRECT'), expiresAt: instant, expectedLedgerVersion: positive, institutionId: z.string().min(1).max(64) }).strict(),
   z.object({ route: z.literal('ALL_INSTITUTIONS'), expiresAt: instant, expectedLedgerVersion: positive }).strict(),
+  z.object({ route: z.literal('CUSTODIAN'), expiresAt: instant, expectedLedgerVersion: positive }).strict(),
+  z.object({ route: z.literal('ALL'), expiresAt: instant, expectedLedgerVersion: positive }).strict(),
 ]);
 
 router.post<{ assetId: string }>('/assets/:assetId/financing-requests', authenticate, authorize('financing:request'), async (req, res, next) => {
@@ -164,6 +166,14 @@ router.post<{ assetId: string }>('/assets/:assetId/financing-requests', authenti
     const key = req.header('idempotency-key') ?? undefined;
     const result = await createFinancingRequest(actor(req), req.params.assetId, requestInput.parse(req.body), key);
     res.status(result.status).json(result.body);
+  } catch (error) { handle(error, res, next); }
+});
+
+// Every admitted financial institution, for the seller's "send to a specific institution" picker.
+router.get('/institutions', authenticate, authorize('financing:request'), async (req, res, next) => {
+  try {
+    const scope = await originatorScope(actor(req));
+    res.json({ items: await listInstitutions(scope.channelId, scope.originatorParticipantId) });
   } catch (error) { handle(error, res, next); }
 });
 
@@ -188,30 +198,18 @@ router.get('/financing-requests', authenticate, authorize('financing:respond', '
   } catch (error) { handle(error, res, next); }
 });
 
-const responseInput = z.discriminatedUnion('decision', [
-  z.object({ decision: z.literal('ACCEPTED'), quoteTotalMinor: positive, currency: z.string().regex(/^[A-Z]{3}$/), expiresAt: instant }).strict(),
-  z.object({ decision: z.literal('DECLINED'), reasonCode: ruleCode.optional() }).strict(),
-]);
-
-router.post<{ id: string }>('/financing-requests/:id/responses', authenticate, authorize('financing:respond', 'financing:request'), async (req, res, next) => {
+// The seller's own outgoing requests (any route), so the originator/issuer has somewhere to see
+// what they sent out and reach the selection screen once a bank responds.
+router.get('/financing-requests/mine', authenticate, authorize('financing:request'), async (req, res, next) => {
   try {
-    res.status(201).json(await respond(actor(req), req.params.id, responseInput.parse(req.body)));
+    res.json(await listMine(actor(req)));
   } catch (error) { handle(error, res, next); }
 });
 
-router.get<{ id: string }>('/financing-requests/:id/responses', authenticate, authorize('financing:request', 'financing:respond'), async (req, res, next) => {
-  try {
-    res.json(await listResponses(actor(req), req.params.id));
-  } catch (error) { handle(error, res, next); }
-});
-
-router.post<{ id: string }>('/financing-requests/:id/selection', authenticate, authorize('financing:request', 'financing:respond'), async (req, res, next) => {
-  try {
-    const { responseId } = z.object({ responseId: z.string().uuid(), consent: z.literal(true) }).strict().parse(req.body);
-    const result = await select(actor(req), req.params.id, responseId);
-    res.status(result.status).json(result.body);
-  } catch (error) { handle(error, res, next); }
-});
+// There is no more "respond with a quote, then seller selects a winner" step: every route opens
+// its ledger offering immediately (see financing.service.ts), and an eligible institution just
+// buys units straight off it via POST /offerings/:id/purchases below, exactly like a public
+// investor does.
 
 // ------------------------------------------------------------------ purchases and holdings
 
@@ -220,6 +218,15 @@ router.post<{ id: string }>('/offerings/:id/purchases', authenticate, authorize(
     const { units } = z.object({ units: positive }).strict().parse(req.body);
     const result = await startPurchase(actor(req), req.params.id, units);
     res.location(result.statusUrl).status(202).json(result);
+  } catch (error) { handle(error, res, next); }
+});
+
+// Seller closes their own offering early — frees the asset's one-active-offering slot so a new
+// financing request can be opened on a different route for whatever units are still unsold.
+router.post<{ assetId: string; id: string }>('/assets/:assetId/offerings/:id/close', authenticate, authorize('financing:request'), async (req, res, next) => {
+  try {
+    const result = await closeOffering(actor(req), req.params.assetId, req.params.id);
+    res.status(result.status).json(result.body);
   } catch (error) { handle(error, res, next); }
 });
 

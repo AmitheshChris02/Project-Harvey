@@ -49,7 +49,7 @@ export default function TransactionsPage() {
             {pageRows.map((row) => {
               const ledgerState = (row as any).ledger?.state ?? (row as any).workflowState ?? '';
               const amountMinor = (row as any).amountMinor;
-              const amount = amountMinor ? inr(Number(amountMinor) / 100) : '—';
+              const amount = amountMinor ? inr(Number(amountMinor)) : '—';
               return (
                 <tr className="border-t border-slate-100" key={row.id}>
                   <td className="p-4 font-semibold">{row.reference}</td>

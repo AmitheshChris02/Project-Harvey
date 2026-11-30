@@ -59,15 +59,15 @@ export const invoicePaths = {
     parameters: [registeredAssetId()],
     post: {
       tags, summary: 'Submit Citi’s valuation and unit terms',
-      description: 'Use paise for INR amounts. Copy the latest ledgerVersion after Citi verification.',
+      description: 'Use whole rupees for INR amounts. Copy the latest ledgerVersion after Citi verification.',
       requestBody: jsonBody({
         type: 'object', required: ['expectedLedgerVersion', 'amountMinor', 'minUnits', 'maxUnits', 'unitPriceMinor'],
         properties: {
           expectedLedgerVersion: { type: 'string', example: '3' },
-          amountMinor: { type: 'string', example: '9000000' },
+          amountMinor: { type: 'string', example: '90000' },
           minUnits: { type: 'string', example: '1' },
           maxUnits: { type: 'string', example: '100' },
-          unitPriceMinor: { type: 'string', example: '90000' },
+          unitPriceMinor: { type: 'string', example: '900' },
         },
       }),
       responses: { 200: { description: 'Valuation committed on Drunix' }, 202: { description: 'Commit outcome unknown' }, ...decisionErrors },
@@ -153,7 +153,7 @@ export const invoicePaths = {
     patch: {
       tags,
       summary: '03. Correct extracted invoice fields',
-      description: 'Send only the fields you want to change. Use dates in YYYY-MM-DD format and represent the amount as a string in paise.',
+      description: 'Send only the fields you want to change. Use dates in YYYY-MM-DD format and represent the amount as a string in whole rupees.',
       requestBody: jsonBody({
         type: 'object', required: ['expectedRevision', 'fields'], additionalProperties: false,
         properties: {

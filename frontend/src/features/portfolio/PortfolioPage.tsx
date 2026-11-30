@@ -21,13 +21,15 @@ export default function PortfolioPage() {
   );
 
   const totalUnits = rows.reduce((sum, h) => sum + Number(h.ownedUnits), 0);
+  const totalReceivable = rows.reduce((sum, h) => sum + (h.maturityPayoutMinor ? Number(h.maturityPayoutMinor) : 0) + (h.totalCouponMinor ? Number(h.totalCouponMinor) : 0), 0);
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-4">
         <Card className="p-5"><p className="caption">Active holdings</p><p className="mt-1 text-2xl font-bold text-[#0F2A4A]">{rows.length}</p></Card>
         <Card className="p-5"><p className="caption">Total units held</p><p className="mt-1 text-2xl font-bold text-[#0F2A4A]">{totalUnits}</p></Card>
         <Card className="p-5"><p className="caption">Assets</p><p className="mt-1 text-2xl font-bold text-[#0F2A4A]">{new Set(rows.map((h) => h.assetId)).size}</p></Card>
+        <Card className="p-5"><p className="caption">Principal + coupon, at maturity</p><p className="mt-1 text-2xl font-bold text-teal-700">{inr(totalReceivable)}</p></Card>
       </div>
       <Card className="overflow-x-auto p-0">
         <table className="w-full text-left text-sm">
@@ -39,6 +41,8 @@ export default function PortfolioPage() {
               <th className="p-4">Free units</th>
               <th className="p-4">State</th>
               <th className="p-4">Maturity</th>
+              <th className="p-4">Coupon (total)</th>
+              <th className="p-4">Receivable at maturity</th>
             </tr>
           </thead>
           <tbody>
@@ -52,6 +56,8 @@ export default function PortfolioPage() {
                 <td className="p-4">{h.freeUnits}</td>
                 <td className="p-4">{h.assetState}</td>
                 <td className="p-4">{h.maturityDate}</td>
+                <td className="p-4">{h.totalCouponMinor && Number(h.totalCouponMinor) > 0 ? inr(Number(h.totalCouponMinor)) : '—'}</td>
+                <td className="p-4 font-semibold">{h.maturityPayoutMinor ? inr(Number(h.maturityPayoutMinor)) : '—'}</td>
               </tr>
             ))}
           </tbody>

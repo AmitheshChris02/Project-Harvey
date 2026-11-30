@@ -1,11 +1,13 @@
 import { Router } from 'express';
 import prisma from '../config/prisma';
+import { BOND_TYPE_CODE, INVOICE_TYPE_CODE } from '../config/rail';
 import { authenticate } from '../middleware/authentication';
 import { authorize } from '../middleware/authorization';
 import { originatorScope } from '../services/submission.service';
 import { handle } from '../controllers/submission.controller';
 import type { AuthenticatedUser } from '../types';
 import { assetAllowedActions } from './post-valuation.routes';
+import { assetFinancingHistory } from '../services/financing.service';
 
 const router = Router();
 
@@ -17,15 +19,15 @@ router.get<{ id: string }>('/:id/details', authenticate, authorize('assets:read'
     const custodian = participant === 'citi' && user.permissions.includes('operations:verification');
     const invoice = await prisma.asset.findFirst({
       where: {
-        assetId: req.params.id, ledgerChannel: scope.channelId, assetTypeCode: 'INVOICE',
+        assetId: req.params.id, ledgerChannel: scope.channelId, assetTypeCode: { in: [INVOICE_TYPE_CODE, BOND_TYPE_CODE] },
         ...(custodian ? {} : { OR: [{ originatorParticipantId: participant }, { counterpartyParticipantId: participant }] }),
       },
       select: {
-        assetId: true, assetTypeCode: true, originatorParticipantId: true, ledgerState: true, ledgerVersion: true, ledgerTxId: true,
+        assetId: true, assetTypeCode: true, originatorParticipantId: true, counterpartyParticipantId: true, ledgerState: true, ledgerVersion: true, ledgerTxId: true,
         claimNamespace: true, verifiedReference: true, documentHash: true, attributesHash: true,
         registrationVersion: { select: { id: true, reviewedFields: true } },
         attestations: { orderBy: { recordedAt: 'asc' } },
-        valuations: { orderBy: { recordedAt: 'desc' }, include: { decision: true } },
+        valuations: { orderBy: { recordedAt: 'desc' }, include: { decision: true, bondTerms: true } },
       },
     });
     if (!invoice?.registrationVersion) {
@@ -38,6 +40,7 @@ router.get<{ id: string }>('/:id/details', authenticate, authorize('assets:read'
       where: { assetId: asset.assetId, workflowState: 'COMPLETED', type: { in: ['CUSTODIAN_VERIFICATION', 'CUSTODIAN_VALUATION'] } },
       select: { id: true, type: true, cachedResponse: true },
     });
+    const financingHistory = await assetFinancingHistory(asset.assetId);
     res.json({
       ...asset, submissionVersionId: registrationVersion.id, invoiceDetails: registrationVersion.reviewedFields,
       valuation: valuation ? {
@@ -45,8 +48,16 @@ router.get<{ id: string }>('/:id/details', authenticate, authorize('assets:read'
         minUnits: valuation.minUnits?.toString() ?? null, maxUnits: valuation.maxUnits?.toString() ?? null,
         unitPriceMinor: valuation.unitPriceMinor?.toString() ?? null, ledgerTxId: valuation.ledgerTxId,
         decision: valuation.decision?.decision ?? null, decisionLedgerTxId: valuation.decision?.ledgerTxId ?? null,
+        couponTerms: valuation.bondTerms ? {
+          projectValueMinor: valuation.bondTerms.projectValueMinor.toString(),
+          annualCouponBps: valuation.bondTerms.annualCouponBps,
+          paymentsPerYear: valuation.bondTerms.paymentsPerYear,
+          collectionAccount: valuation.bondTerms.collectionAccount,
+        } : null,
       } : null,
       allowedActions: await assetAllowedActions(asset, participant),
+      financingRequest: financingHistory[0] ?? null,
+      financingHistory,
       custodianActions: actions.map(({ id, type, cachedResponse }) => ({
         operationId: id, type, terms: cachedResponse && typeof cachedResponse === 'object' && !Array.isArray(cachedResponse)
           ? cachedResponse.terms : null,

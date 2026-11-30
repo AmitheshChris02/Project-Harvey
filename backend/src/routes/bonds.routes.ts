@@ -66,6 +66,22 @@ router.post('/', async (req, res, next) => {
   } catch (error) { handle(error, res, next); }
 });
 
+router.get('/', async (req, res, next) => {
+  try {
+    const scope = await originatorScope((req as typeof req & { user: AuthenticatedUser }).user);
+    const rows = await prisma.assetSubmission.findMany({
+      where: { ...scope, assetTypeCode: BOND_TYPE_CODE },
+      orderBy: { createdAt: 'desc' }, take: 100,
+      select: { id: true, status: true, reviewIssues: true, draftFields: true, createdAt: true,
+        versions: { select: { registeredAssetId: true }, orderBy: { version: 'desc' }, take: 1 } },
+    });
+    res.json({ items: rows.map((r) => ({
+      id: r.id, status: r.status, reviewIssues: r.reviewIssues, draftFields: r.draftFields,
+      createdAt: r.createdAt.toISOString(), assetId: r.versions[0]?.registeredAssetId ?? null,
+    })) });
+  } catch (error) { handle(error, res, next); }
+});
+
 router.get('/:id', async (req, res, next) => {
   try {
     const scope = await originatorScope((req as typeof req & { user: AuthenticatedUser }).user);

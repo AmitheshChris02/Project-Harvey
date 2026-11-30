@@ -14,7 +14,7 @@
     "test:watch": "jest --watch",
     "db:seed": "tsx prisma/seed.ts",
     "seed:demo": "tsx prisma/seed-demo.ts",
-    "worker": "tsx src/workers/main.ts",
+    "worker": "tsx watch src/workers/main.ts",
     "test:integration": "jest -c jest.integration.config.js --runInBand"
   },
   "jest": {

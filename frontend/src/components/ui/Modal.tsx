@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useCallback } from "react";
+import React, { useEffect, useRef } from "react";
 import ReactDOM from "react-dom";
 import { X } from "lucide-react";
 
@@ -37,14 +37,20 @@ export const Modal: React.FC<ModalProps> = ({
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useRef(`modal-title-${Math.random().toString(36).slice(2)}`).current;
 
-  // Focus trap
-  const handleKeyDown = useCallback(
-    (e: KeyboardEvent) => {
-      if (!open) return;
+  // Callers usually pass an inline onClose, which is a new function on every render.
+  // Keep it in a ref so the effect below runs only when the dialog opens or closes;
+  // otherwise every keystroke in a field re-ran it and moved focus to the close button.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
+  // Lock body scroll, trap focus and move focus into the dialog when it opens
+  useEffect(() => {
+    if (!open) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
 
@@ -63,43 +69,33 @@ export const Modal: React.FC<ModalProps> = ({
             e.preventDefault();
             last.focus();
           }
-        } else {
-          if (document.activeElement === last) {
-            e.preventDefault();
-            first.focus();
-          }
+        } else if (document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
         }
       }
-    },
-    [open, onClose]
-  );
-
-  // Lock body scroll and attach key handler when open
-  useEffect(() => {
-    if (!open) return;
+    };
 
     document.addEventListener("keydown", handleKeyDown);
+    const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
-    // Move focus into the dialog on open
+    // Focus the first form field, not the header close button
     const raf = requestAnimationFrame(() => {
-      if (dialogRef.current) {
-        const focusable = dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTORS);
-        const first = Array.from(focusable).find((el) => el.offsetParent !== null);
-        if (first) {
-          first.focus();
-        } else {
-          dialogRef.current.focus();
-        }
-      }
+      const dialog = dialogRef.current;
+      if (!dialog || dialog.contains(document.activeElement)) return;
+      const visible = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTORS))
+        .filter((el) => el.offsetParent !== null);
+      const field = visible.find((el) => el.matches("input, textarea, select"));
+      (field ?? visible[0] ?? dialog).focus();
     });
 
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
-      document.body.style.overflow = "";
+      document.body.style.overflow = previousOverflow;
       cancelAnimationFrame(raf);
     };
-  }, [open, handleKeyDown]);
+  }, [open]);
 
   if (!open) return null;
 

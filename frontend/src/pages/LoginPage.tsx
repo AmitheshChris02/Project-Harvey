@@ -10,6 +10,13 @@ const DEMO_IDENTITIES = [
   { org: 'SteelCo Pvt Ltd', role: 'Originator', email: 'steelco@harvey.demo' },
   { org: 'Tata Motors Ltd', role: 'Obligor', email: 'tata@harvey.demo' },
   { org: 'Citibank Operations', role: 'Citi Operations', email: 'citi@harvey.demo' },
+  { org: 'Priya Capital', role: 'Investor', email: 'individual@harvey.demo' },
+  { org: 'Arjun Capital', role: 'Investor', email: 'investor2@harvey.demo' },
+  { org: 'Bharat Textiles Pvt Ltd', role: 'Originator', email: 'bharat@harvey.demo' },
+  { org: 'HDFC Bank', role: 'Financier', email: 'hdfc@harvey.demo' },
+  { org: 'Chennai Municipal Corporation', role: 'Municipal Issuer', email: 'chennai@harvey.demo' },
+  { org: 'Harvey Network Operator', role: 'Network Admin', email: 'admin@harvey.demo' },
+  { org: 'Reserve Bank Oversight', role: 'Regulator', email: 'regulator@harvey.demo' },
 ];
 
 /** One receivable, from registration to settlement. */

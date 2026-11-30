@@ -111,7 +111,10 @@ export class GatewayLedgerAdapter implements LedgerPort {
       const code = STATUS_NAMES[status.code] ?? String(status.code);
       return { outcome: 'INVALID', txId, code, message: `commit status ${code}` };
     } catch (error) {
-      return { outcome: 'UNKNOWN', txId, message: detailMessage(error) };
+      // SubmitError: the orderer rejected the broadcast, so the transaction was never ordered.
+      // Anything else (e.g. a commit-status timeout) may still commit later.
+      const notOrdered = (error as Error)?.name === 'SubmitError';
+      return { outcome: 'UNKNOWN', txId, message: detailMessage(error), notOrdered };
     }
   }
 

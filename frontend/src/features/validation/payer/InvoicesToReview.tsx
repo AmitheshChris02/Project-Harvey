@@ -43,7 +43,7 @@ export default function InvoicesToReview() {
                 </Link>
               </td>
               <td className="p-4">{asset.originatorParticipantId}</td>
-              <td className="p-4">{inr(Number(asset.faceValueMinor) / 100)}</td>
+              <td className="p-4">{inr(Number(asset.faceValueMinor))}</td>
               <td className="p-4">
                 <Badge tone={asset.ledgerState === 'REGISTERED' ? 'blue' : 'amber'}>
                   {asset.ledgerState === 'REGISTERED' ? 'Registered — awaiting ack' : 'Pending acknowledgement'}
