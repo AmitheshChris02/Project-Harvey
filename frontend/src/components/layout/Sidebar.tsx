@@ -108,9 +108,7 @@ export default function Sidebar({ navItems }: SidebarProps) {
             collapsed ? 'h-16 justify-center px-0' : 'h-16 px-5 gap-3',
           ].join(' ')}
         >
-          <div className="w-8 h-8 rounded-[2px] bg-passbook flex items-center justify-center shrink-0">
-            <span className="text-white text-[13px] font-semibold tracking-tight">H</span>
-          </div>
+          <img src="/logo.svg" alt="" width={32} height={32} className="rounded-[7px] shrink-0" aria-hidden="true" />
           {!collapsed && (
             <span className="text-ink font-semibold text-[15px] leading-tight tracking-tight">
               Harvey
@@ -188,9 +186,7 @@ export default function Sidebar({ navItems }: SidebarProps) {
         {/* Drawer header */}
         <div className="flex items-center justify-between h-16 px-5 border-b border-rule shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-[2px] bg-passbook flex items-center justify-center shrink-0">
-              <span className="text-white text-[13px] font-semibold tracking-tight">H</span>
-            </div>
+            <img src="/logo.svg" alt="" width={32} height={32} className="rounded-[7px] shrink-0" aria-hidden="true" />
             <span className="text-ink font-semibold text-[15px] tracking-tight">Harvey</span>
           </div>
           <button

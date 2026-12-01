@@ -1,41 +1,91 @@
-import React from "react";
+import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Landmark, ShieldCheck, ArrowRight, ExternalLink, Lock, Zap } from "lucide-react";
+import { motion, useInView, useScroll, useTransform } from "framer-motion";
+import { Landmark, ShieldCheck, ArrowRight, ExternalLink, Lock } from "lucide-react";
 import { Hero3DStage } from "./Hero3DStage";
-import { DvPSimulator } from "./DvPSimulator";
-import { LifecycleExplorer } from "./LifecycleExplorer";
 import { WorkspacesShowcase } from "./WorkspacesShowcase";
+import { PhoneFlow } from "./flow/PhoneFlow";
+import { Reveal, RevealGroup, RevealItem } from "./Reveal";
+import { TiltCard } from "./TiltCard";
+import { ScrollRevealText } from "./ScrollRevealText";
+import { CountUp } from "./CountUp";
+import { LedgerMarquee } from "./LedgerMarquee";
+import { LegalPillars } from "./LegalPillars";
+import { KineticHeadline } from "./KineticHeadline";
+import { LandingFooter } from "./LandingFooter";
+import { scrollToId, useLenis } from "./useLenis";
 import { useAuth } from "../../app/providers";
 import { Button } from "../ui";
+
+const HeroScene3D = lazy(() => import("./HeroScene3D"));
+
+const PROBLEM =
+  "Every bank re-verifies the same invoice from scratch — ten days of delay, a ₹3 lakh haircut on a ₹1 crore claim, and no defence against the same receivable being pledged twice.";
 
 export const LandingPage: React.FC = () => {
   const { user } = useAuth();
   const nav = useNavigate();
+  const [scrolled, setScrolled] = useState(false);
+  const [show3DScene, setShow3DScene] = useState(() => typeof window !== "undefined" && window.innerWidth >= 768);
+
+  useLenis();
+
+  const heroRef = useRef<HTMLElement>(null);
+  const heroInView = useInView(heroRef);
+  const { scrollYProgress: heroProgress } = useScroll({ target: heroRef, offset: ["start start", "end start"] });
+  const heroTextY = useTransform(heroProgress, [0, 1], [0, -140]);
+  const heroTextOpacity = useTransform(heroProgress, [0, 0.75], [1, 0]);
+  const heroCardY = useTransform(heroProgress, [0, 1], [0, -70]);
+  const heroCardRotX = useTransform(heroProgress, [0, 1], [0, 22]);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  useEffect(() => {
+    // Cursor spotlight: CSS vars on the hero, so moving the mouse never re-renders.
+    const hero = heroRef.current;
+    if (!hero) return;
+    const onMove = (e: PointerEvent) => {
+      const r = hero.getBoundingClientRect();
+      hero.style.setProperty("--hx", `${e.clientX - r.left}px`);
+      hero.style.setProperty("--hy", `${e.clientY - r.top}px`);
+    };
+    hero.addEventListener("pointermove", onMove, { passive: true });
+    return () => hero.removeEventListener("pointermove", onMove);
+  }, []);
+
+  useEffect(() => {
+    // The 3D scene is skipped below 768px — see .hero-scene-wrap's matching
+    // media query. Checked once on mount plus on resize/rotate, not on every
+    // scroll tick.
+    const onResize = () => setShow3DScene(window.innerWidth >= 768);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   const handleLaunchWorkspace = (path: string) => {
     nav(user ? path : "/login");
   };
 
-  const scrollTo = (id: string) => {
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
-  };
+  const scrollTo = scrollToId;
 
   return (
     <div className="landing">
-      <header className="landing-nav">
+      <header className={`landing-nav${scrolled ? " is-scrolled" : ""}`}>
         <div className="landing-nav-inner">
           <button className="brand" onClick={() => scrollTo("hero")} aria-label="Harvey, back to top">
-            <span className="brand-mark" aria-hidden="true">
-              H
-            </span>
+            <img src="/logo.svg" alt="" width={27} height={27} className="brand-mark-img" aria-hidden="true" />
             <span className="brand-name">Harvey</span>
             <span className="brand-sub">TASR</span>
           </button>
 
           <nav className="nav-links" aria-label="Sections">
             <button onClick={() => scrollTo("hero")}>Overview</button>
-            <button onClick={() => scrollTo("dvp-sim")}>DvP simulator</button>
-            <button onClick={() => scrollTo("lifecycle")}>Lifecycle</button>
+            <button onClick={() => scrollTo("lifecycle")}>How it works</button>
             <button onClick={() => scrollTo("workspaces")}>Workspaces</button>
             <button onClick={() => nav("/signup")}>Create account</button>
             <a href="http://localhost:3001/api-docs" target="_blank" rel="noreferrer">
@@ -59,7 +109,7 @@ export const LandingPage: React.FC = () => {
               </Button>
             ) : (
               <>
-                <Button size="sm" variant="ghost" onClick={() => nav("/login")}>
+                <Button size="sm" variant="ghost" className="nav-signin-btn" onClick={() => nav("/login")}>
                   Sign in
                 </Button>
                 <Button size="sm" onClick={() => nav("/signup")}>
@@ -71,36 +121,46 @@ export const LandingPage: React.FC = () => {
         </div>
       </header>
 
-      <section id="hero" className="hero">
+      <section id="hero" className="hero" ref={heroRef}>
+        <div className="hero-spotlight" aria-hidden="true" />
+        {show3DScene && (
+          <div className="hero-scene-wrap" aria-hidden="true">
+            <Suspense fallback={null}>
+              <HeroScene3D scrollProgress={heroProgress} active={heroInView} />
+            </Suspense>
+          </div>
+        )}
+
         <div className="hero-inner">
-          <div>
-            <p className="hero-kicker">
-              <span className="dot-live" aria-hidden="true" />
-              Live on NPCI Drunix, settled through Citibank
-            </p>
+          <motion.div style={{ y: heroTextY, opacity: heroTextOpacity }}>
+          <RevealGroup stagger={0.1}>
+            <RevealItem>
+              <p className="hero-kicker">
+                <span className="dot-live" aria-hidden="true" />
+                Live on NPCI Drunix, settled through Citibank
+              </p>
+            </RevealItem>
 
-            <h1>
-              Verification, once.
-              <br />
-              Finance, everywhere.
-            </h1>
+            <KineticHeadline lines={["Verification, once.", "Finance, everywhere."]} />
 
-            <p className="hero-lede">
-              Harvey records legally recognised claims on a shared, permissioned rail. One obligor attestation is
-              inherited by every financier, duplicate pledges are refused by contract, and money moves only against
-              title.
-            </p>
+            <RevealItem>
+              <p className="hero-lede">
+                Harvey records legally recognised claims on a shared, permissioned rail. One obligor attestation is
+                inherited by every financier, duplicate pledges are refused by contract, and money moves only against
+                title.
+              </p>
+            </RevealItem>
 
-            <div className="hero-actions">
+            <RevealItem className="hero-actions">
               <Button onClick={() => (user ? nav("/marketplace") : nav("/signup"))}>
                 {user ? "Open the marketplace" : "Create an account"} <ArrowRight size={13} />
               </Button>
-              <Button variant="secondary" onClick={() => scrollTo("dvp-sim")}>
-                Run a settlement
+              <Button variant="secondary" onClick={() => scrollTo("lifecycle")}>
+                See how it works
               </Button>
-            </div>
+            </RevealItem>
 
-            <div className="hero-trust">
+            <RevealItem className="hero-trust">
               <span>
                 <ShieldCheck size={13} /> No double-financing
               </span>
@@ -110,50 +170,62 @@ export const LandingPage: React.FC = () => {
               <span>
                 <Landmark size={13} /> Regulated settlement
               </span>
-            </div>
-          </div>
+            </RevealItem>
+          </RevealGroup>
+          </motion.div>
 
-          <div>
-            <Hero3DStage
-              onExploreAsset={(id) => (user ? nav(`/marketplace/assets/${id}`) : nav("/signup"))}
-            />
-          </div>
+          <motion.div style={{ y: heroCardY, rotateX: heroCardRotX, transformPerspective: 1100 }}>
+            <Reveal delay={0.15}>
+              <TiltCard>
+                <Hero3DStage
+                  onExploreAsset={(id) => (user ? nav(`/marketplace/assets/${id}`) : nav("/signup"))}
+                />
+              </TiltCard>
+            </Reveal>
+          </motion.div>
         </div>
+
+        <LedgerMarquee />
       </section>
 
       <section className="stat-bar" aria-label="Targets">
-        <div className="stat-grid">
-          <div className="stat">
-            <b>₹100,000 Cr</b>
+        <RevealGroup className="stat-grid" stagger={0.06}>
+          <RevealItem className="stat">
+            <b>
+              <CountUp to={100000} prefix="₹" suffix=" Cr" />
+            </b>
             <span>MSME liquidity target</span>
-          </div>
-          <div className="stat">
-            <b>&lt; 850 ms</b>
+          </RevealItem>
+          <RevealItem className="stat">
+            <b>
+              <CountUp to={850} prefix="< " suffix=" ms" duration={1.2} />
+            </b>
             <span>Atomic DvP finality</span>
-          </div>
-          <div className="stat">
+          </RevealItem>
+          <RevealItem className="stat">
             <b>Zero</b>
             <span>Duplicate pledges accepted</span>
-          </div>
-          <div className="stat">
-            <b>100%</b>
+          </RevealItem>
+          <RevealItem className="stat">
+            <b>
+              <CountUp to={100} suffix="%" />
+            </b>
             <span>RBI and SEBI aligned</span>
-          </div>
-        </div>
+          </RevealItem>
+        </RevealGroup>
       </section>
 
       <section className="section">
-        <div className="section-head">
-          <span className="kicker">The problem</span>
-          <h2>Verification has no shared memory</h2>
-          <p>
-            Every bank re-verifies the same invoice from scratch: ten days of delay, a ₹3 lakh haircut on a ₹1 crore
-            claim, and no defence against the same receivable being pledged twice.
-          </p>
-        </div>
+        <Reveal>
+          <div className="section-head">
+            <span className="kicker">The problem</span>
+            <h2>Verification has no shared memory</h2>
+          </div>
+        </Reveal>
+        <ScrollRevealText className="problem-statement" text={PROBLEM} />
 
-        <div className="two-up">
-          <div className="sheet">
+        <RevealGroup className="two-up" stagger={0.12}>
+          <RevealItem className="sheet">
             <div className="sheet-head">
               <span>Today, in isolation</span>
               <span className="badge red">Fragmented</span>
@@ -172,9 +244,9 @@ export const LandingPage: React.FC = () => {
                 infrastructure they fund.
               </li>
             </ul>
-          </div>
+          </RevealItem>
 
-          <div className="sheet">
+          <RevealItem className="sheet">
             <div className="sheet-head">
               <span>On the Harvey rail</span>
               <span className="badge green">Shared record</span>
@@ -189,73 +261,30 @@ export const LandingPage: React.FC = () => {
                 reserved.
               </li>
               <li>
-                <b>₹5,000 retail units.</b> Chennai municipal debt reaches everyday investors, with coupon servicing
-                automated.
+                <b>Atomic settlement.</b> Funds and ledger units move in one transaction — or neither moves, so no one
+                is ever left holding cash without title.
               </li>
             </ul>
-          </div>
-        </div>
+          </RevealItem>
+        </RevealGroup>
       </section>
 
-      <section id="dvp-sim" className="section">
-        <DvPSimulator />
-      </section>
-
-      <section id="lifecycle" className="section">
-        <LifecycleExplorer />
-      </section>
+      <PhoneFlow />
 
       <section id="workspaces" className="section">
         <WorkspacesShowcase onLaunchWorkspace={handleLaunchWorkspace} />
       </section>
 
-      <section className="section" style={{ borderTop: "1px solid var(--rule)" }}>
-        <div className="section-head">
-          <span className="kicker">Enforceable under Indian law</span>
-          <h2>Real legal claims, not synthetic tokens</h2>
-        </div>
-
-        <div className="pillar-grid">
-          <div className="pillar">
-            <div className="pillar-label">SEBI</div>
-            <b>Municipal debt securities</b>
-            <p>Issued under the SEBI regulations for issue and listing of municipal debt.</p>
-          </div>
-          <div className="pillar">
-            <div className="pillar-label">RBI</div>
-            <b>Trade receivables</b>
-            <p>Structured as enforceable receivables, discounted through regulated banks.</p>
-          </div>
-          <div className="pillar">
-            <div className="pillar-label">IFSCA</div>
-            <b>Real-world asset rails</b>
-            <p>Engineered against IFSCA's consultation on asset tokenisation.</p>
-          </div>
-          <div className="pillar">
-            <div className="pillar-label">DPDPA 2023</div>
-            <b>Privacy by architecture</b>
-            <p>No personal KYC data is written to the shared ledger.</p>
-          </div>
-        </div>
+      <section className="section">
+        <LegalPillars />
       </section>
 
-      <footer className="landing-foot">
-        <div className="landing-foot-inner">
-          <span className="flex items-center gap-2">
-            <Zap size={12} /> Harvey · Trusted asset &amp; settlement rail
-          </span>
-
-          <nav aria-label="Footer">
-            <a href="http://localhost:3001/api-docs" target="_blank" rel="noreferrer">
-              API reference
-            </a>
-            <button onClick={() => nav("/signup")}>Create account</button>
-            <button onClick={() => scrollTo("hero")}>Back to top</button>
-          </nav>
-
-          <span>Built on NPCI Drunix and the Citibank settlement rail.</span>
-        </div>
-      </footer>
+      <LandingFooter
+        signedIn={!!user}
+        onNavigate={scrollTo}
+        onSignup={() => (user ? nav("/marketplace") : nav("/signup"))}
+        onSignin={() => nav("/login")}
+      />
     </div>
   );
 };
