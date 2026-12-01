@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Menu, X } from 'lucide-react';
 
@@ -128,8 +128,11 @@ export default function Sidebar({ navItems }: SidebarProps) {
         ].join(' ')}
         aria-label="Main navigation"
       >
-        {/* Logo / wordmark area */}
-        <div
+        {/* Logo / wordmark area — links back to the landing page */}
+        <Link
+          to="/"
+          aria-label="Harvey home"
+          title="Back to the Harvey home page"
           className={[
             'sidebar-brand flex items-center shrink-0',
             collapsed ? 'h-[68px] justify-center px-0' : 'h-[68px] px-5 gap-3',
@@ -142,7 +145,7 @@ export default function Sidebar({ navItems }: SidebarProps) {
               <small>Asset rail</small>
             </span>
           )}
-        </div>
+        </Link>
 
         {/* Nav items */}
         <nav className="flex-1 px-3 py-4 space-y-1" aria-label="Sidebar navigation">
@@ -217,13 +220,13 @@ export default function Sidebar({ navItems }: SidebarProps) {
       >
         {/* Drawer header */}
         <div className="sidebar-brand flex items-center justify-between h-[68px] px-5 shrink-0">
-          <div className="flex items-center gap-3">
+          <Link to="/" aria-label="Harvey home" className="sidebar-home flex items-center gap-3" onClick={() => setMobileOpen(false)}>
             <img src="/logo.svg" alt="" width={32} height={32} className="rounded-[8px] shrink-0" aria-hidden="true" />
             <span className="sidebar-wordmark">
               Harvey
               <small>Asset rail</small>
             </span>
-          </div>
+          </Link>
           <button
             onClick={() => setMobileOpen(false)}
             className="sidebar-close p-1.5"
