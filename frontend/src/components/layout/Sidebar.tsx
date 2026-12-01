@@ -1,6 +1,33 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { NavLink } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Menu, X } from 'lucide-react';
+
+/** The active-item pill; a shared layoutId lets it glide between links. */
+function ActivePill({ id }: { id: string }) {
+  return (
+    <motion.span
+      layoutId={id}
+      className="nav-pill"
+      transition={{ type: 'spring', stiffness: 420, damping: 36 }}
+      aria-hidden="true"
+    />
+  );
+}
+
+function NetworkStatus({ compact }: { compact: boolean }) {
+  return (
+    <div className={compact ? 'net-chip compact' : 'net-chip'} title="NPCI Drunix · channel harvey">
+      <span className="net-chip-dot" aria-hidden="true" />
+      {!compact && (
+        <span>
+          <b>Drunix online</b>
+          <small>channel harvey</small>
+        </span>
+      )}
+    </div>
+  );
+}
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -95,7 +122,7 @@ export default function Sidebar({ navItems }: SidebarProps) {
     return (
       <aside
         className={[
-          'sidebar flex flex-col bg-paper border-r border-rule h-screen sticky top-0 overflow-y-auto no-scrollbar transition-all duration-200',
+          'sidebar app-sidebar flex flex-col h-screen sticky top-0 overflow-y-auto no-scrollbar',
           collapsed ? 'sidebar--collapsed' : 'sidebar--expanded',
           'shrink-0',
         ].join(' ')}
@@ -104,14 +131,15 @@ export default function Sidebar({ navItems }: SidebarProps) {
         {/* Logo / wordmark area */}
         <div
           className={[
-            'flex items-center border-b border-rule shrink-0',
-            collapsed ? 'h-16 justify-center px-0' : 'h-16 px-5 gap-3',
+            'sidebar-brand flex items-center shrink-0',
+            collapsed ? 'h-[68px] justify-center px-0' : 'h-[68px] px-5 gap-3',
           ].join(' ')}
         >
-          <img src="/logo.svg" alt="" width={32} height={32} className="rounded-[7px] shrink-0" aria-hidden="true" />
+          <img src="/logo.svg" alt="" width={32} height={32} className="rounded-[8px] shrink-0" aria-hidden="true" />
           {!collapsed && (
-            <span className="text-ink font-semibold text-[15px] leading-tight tracking-tight">
+            <span className="sidebar-wordmark">
               Harvey
+              <small>Asset rail</small>
             </span>
           )}
         </div>
@@ -123,12 +151,16 @@ export default function Sidebar({ navItems }: SidebarProps) {
           ))}
         </nav>
 
+        <div className="shrink-0 px-3 pb-2">
+          <NetworkStatus compact={collapsed} />
+        </div>
+
         {/* Collapse toggle */}
-        <div className="shrink-0 border-t border-rule p-3">
+        <div className="sidebar-foot shrink-0 p-3">
           <button
             onClick={toggleCollapsed}
             className={[
-              'nav-link w-full text-slate-500 hover:text-ink',
+              'nav-link w-full',
               collapsed ? 'justify-center' : '',
             ].join(' ')}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
@@ -154,7 +186,7 @@ export default function Sidebar({ navItems }: SidebarProps) {
       {/* Menu toggle button — rendered inline; parent (Header/Shell) can position it */}
       <button
         onClick={() => setMobileOpen(true)}
-        className="fixed top-4 left-4 z-40 p-2 rounded-[2px] bg-paper border border-rule text-ink hover:bg-slate-100"
+        className="mobile-menu-btn fixed top-[14px] left-4 z-40 p-2"
         aria-label="Open navigation menu"
         aria-expanded={mobileOpen}
         aria-controls="mobile-sidebar"
@@ -176,7 +208,7 @@ export default function Sidebar({ navItems }: SidebarProps) {
         ref={drawerRef}
         id="mobile-sidebar"
         className={[
-          'fixed top-0 left-0 z-50 h-full w-72 bg-paper border-r border-rule flex flex-col',
+          'app-sidebar fixed top-0 left-0 z-50 h-full w-72 flex flex-col',
           'transform transition-transform duration-300 ease-in-out',
           mobileOpen ? 'translate-x-0' : '-translate-x-full',
         ].join(' ')}
@@ -184,14 +216,17 @@ export default function Sidebar({ navItems }: SidebarProps) {
         aria-hidden={!mobileOpen}
       >
         {/* Drawer header */}
-        <div className="flex items-center justify-between h-16 px-5 border-b border-rule shrink-0">
+        <div className="sidebar-brand flex items-center justify-between h-[68px] px-5 shrink-0">
           <div className="flex items-center gap-3">
-            <img src="/logo.svg" alt="" width={32} height={32} className="rounded-[7px] shrink-0" aria-hidden="true" />
-            <span className="text-ink font-semibold text-[15px] tracking-tight">Harvey</span>
+            <img src="/logo.svg" alt="" width={32} height={32} className="rounded-[8px] shrink-0" aria-hidden="true" />
+            <span className="sidebar-wordmark">
+              Harvey
+              <small>Asset rail</small>
+            </span>
           </div>
           <button
             onClick={() => setMobileOpen(false)}
-            className="p-1.5 rounded-[2px] text-slate-500 hover:bg-slate-100 hover:text-ink"
+            className="sidebar-close p-1.5"
             aria-label="Close navigation menu"
           >
             <X size={18} aria-hidden="true" />
@@ -208,6 +243,10 @@ export default function Sidebar({ navItems }: SidebarProps) {
             />
           ))}
         </nav>
+
+        <div className="shrink-0 px-3 pb-4">
+          <NetworkStatus compact={false} />
+        </div>
       </aside>
     </>
   );
@@ -239,24 +278,14 @@ function DesktopNavLink({
     >
       {({ isActive }) => (
         <>
+          {isActive && <ActivePill id="sidebar-active" />}
           {/* Icon — always visible */}
-          <span
-            className={[
-              'shrink-0 flex items-center justify-center',
-              isActive ? 'text-ink' : 'text-slate-500',
-            ].join(' ')}
-            aria-hidden="true"
-          >
+          <span className="nav-icon shrink-0 flex items-center justify-center" aria-hidden="true">
             {item.icon}
           </span>
           {/* Label — hidden when collapsed */}
           {!collapsed && (
-            <span
-              className={[
-                'truncate text-[13px]',
-                isActive ? 'font-bold text-ink' : 'font-medium text-slate-600',
-              ].join(' ')}
-            >
+            <span className={['nav-label truncate text-[13px]', isActive ? 'font-bold' : 'font-medium'].join(' ')}>
               {item.label}
             </span>
           )}
@@ -286,21 +315,11 @@ function MobileNavLink({
     >
       {({ isActive }) => (
         <>
-          <span
-            className={[
-              'shrink-0 flex items-center justify-center',
-              isActive ? 'text-ink' : 'text-slate-500',
-            ].join(' ')}
-            aria-hidden="true"
-          >
+          {isActive && <ActivePill id="sidebar-active-mobile" />}
+          <span className="nav-icon shrink-0 flex items-center justify-center" aria-hidden="true">
             {item.icon}
           </span>
-          <span
-            className={[
-              'truncate text-[13px]',
-              isActive ? 'font-bold text-ink' : 'font-medium text-slate-600',
-            ].join(' ')}
-          >
+          <span className={['nav-label truncate text-[13px]', isActive ? 'font-bold' : 'font-medium'].join(' ')}>
             {item.label}
           </span>
         </>

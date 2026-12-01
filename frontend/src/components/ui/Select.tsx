@@ -33,9 +33,9 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
           aria-invalid={!!error}
           aria-describedby={error ? `${id}-error` : undefined}
           className={[
-            "w-full rounded-[2px] border bg-white px-3 py-2.5 text-sm text-ink",
+            "w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-ink",
             "outline-none transition appearance-none cursor-pointer",
-            "focus:ring-2 focus:ring-passbook/20 focus:border-passbook",
+            "focus:ring-4 focus:ring-passbook/10 focus:border-passbook",
             error
               ? "border-margin focus:ring-margin/20 focus:border-margin"
               : "border-rule-strong hover:border-slate-400",

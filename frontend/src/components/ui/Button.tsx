@@ -11,14 +11,13 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 
 const variantClasses: Record<ButtonVariant, string> = {
   primary: [
-    'bg-passbook text-white border border-passbook',
-    'hover:bg-passbook-deep hover:border-passbook-deep',
+    'ui-btn-primary text-white border border-transparent',
     'focus-visible:ring-2 focus-visible:ring-passbook focus-visible:ring-offset-2',
   ].join(' '),
 
   secondary: [
-    'bg-white text-passbook border border-passbook',
-    'hover:bg-passbook-pale',
+    'bg-white text-passbook border border-passbook/40 shadow-sm',
+    'hover:bg-passbook-pale hover:border-passbook',
     'focus-visible:ring-2 focus-visible:ring-passbook focus-visible:ring-offset-2',
   ].join(' '),
 
@@ -29,16 +28,16 @@ const variantClasses: Record<ButtonVariant, string> = {
   ].join(' '),
 
   danger: [
-    'bg-margin text-white border border-margin',
+    'bg-margin text-white border border-margin shadow-sm',
     'hover:bg-[#8E2A23] hover:border-[#8E2A23]',
     'focus-visible:ring-2 focus-visible:ring-margin focus-visible:ring-offset-2',
   ].join(' '),
 };
 
 const sizeClasses: Record<ButtonSize, string> = {
-  sm: 'px-3 py-1.5 text-xs gap-1.5 rounded-[2px]',
-  md: 'px-[13px] py-[9px] text-[13px] gap-2 rounded-[2px]',
-  lg: 'px-5 py-3 text-sm gap-2.5 rounded-[2px]',
+  sm: 'px-3 py-1.5 text-xs gap-1.5 rounded-lg',
+  md: 'px-4 py-[9px] text-[13px] gap-2 rounded-xl',
+  lg: 'px-5 py-3 text-sm gap-2.5 rounded-xl',
 };
 
 function Spinner({ size }: { size: ButtonSize }) {
@@ -102,7 +101,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         onClick={handleClick}
         className={[
           'inline-flex items-center justify-center font-medium transition-colors duration-150 outline-none',
-          'disabled:opacity-50 disabled:cursor-not-allowed',
+          'ui-btn disabled:opacity-50 disabled:cursor-not-allowed',
           variantClasses[variant],
           sizeClasses[size],
           className,

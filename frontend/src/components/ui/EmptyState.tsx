@@ -30,15 +30,15 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   }
 
   return (
-    <div className="flex flex-col items-center justify-center text-center px-6 py-14 gap-4">
+    <div className="ui-empty flex flex-col items-center justify-center text-center px-6 py-14 gap-4">
       {icon && (
-        <div className="flex items-center justify-center w-14 h-14 rounded-full bg-gray-100 text-gray-400">
+        <div className="ui-empty-icon flex items-center justify-center w-14 h-14 rounded-2xl">
           {icon}
         </div>
       )}
 
       <div className="flex flex-col items-center gap-1.5 max-w-xs">
-        <h3 className="text-sm font-semibold text-[#102c4c] leading-snug">
+        <h3 className="text-sm font-semibold text-ink leading-snug">
           {title}
         </h3>
 

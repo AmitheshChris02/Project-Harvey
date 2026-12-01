@@ -39,7 +39,7 @@ export const Skeleton: React.FC<SkeletonProps> = ({
         return (
           <div
             key={i}
-            className={`${heightClass} ${widthClass} rounded-md bg-gray-200 animate-pulse`}
+            className={`${heightClass} ${widthClass} rounded-lg skeleton`}
           />
         );
       })}

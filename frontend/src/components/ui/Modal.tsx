@@ -106,7 +106,7 @@ export const Modal: React.FC<ModalProps> = ({
     >
       {/* Backdrop */}
       <div
-        className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+        className="ui-modal-backdrop absolute inset-0 bg-[#06110d]/55 backdrop-blur-[6px]"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -118,7 +118,7 @@ export const Modal: React.FC<ModalProps> = ({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`relative w-full ${SIZE_CLASSES[size]} rounded-xl bg-white shadow-xl flex flex-col outline-none`}
+        className={`ui-modal relative w-full ${SIZE_CLASSES[size]} rounded-2xl bg-white flex flex-col outline-none`}
         style={{ maxHeight: "90vh" }}
       >
         {/* Header */}

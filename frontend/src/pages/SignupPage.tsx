@@ -10,7 +10,10 @@ export default function SignupPage() {
   return (
     <main className="signup">
       <div className="signup-brand">
-        <span className="login-wordmark">Harvey</span>
+        <span className="login-wordmark">
+          <img src="/logo.svg" alt="" width={30} height={30} aria-hidden="true" />
+          Harvey
+        </span>
         <span className="login-tagline">Trusted asset &amp; settlement rail</span>
       </div>
 
@@ -35,7 +38,7 @@ export default function SignupPage() {
 
       <p className="signup-foot">
         Already have an account?{' '}
-        <Link className="text-passbook font-medium hover:underline" to="/login">
+        <Link className="signup-signin font-medium hover:underline" to="/login">
           Sign in
         </Link>
       </p>

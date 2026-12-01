@@ -28,15 +28,15 @@ export function Stepper({ steps, currentIndex }: StepperProps) {
               {/* Step indicator */}
               <div className="flex flex-col items-center">
                 {isCompleted ? (
-                  <div className="flex items-center justify-center w-8 h-8 rounded-full bg-[#0F9D91]">
+                  <div className="flex items-center justify-center w-8 h-8 rounded-full bg-passbook shadow-[0_4px_12px_-4px_rgba(22,69,58,0.6)]">
                     <Check className="w-4 h-4 text-white" aria-hidden="true" />
                   </div>
                 ) : isActive ? (
                   <div
                     aria-current="step"
-                    className="flex items-center justify-center w-8 h-8 rounded-full bg-[#0F2A4A] ring-4 ring-[#0F2A4A]/20"
+                    className="ui-step-active flex items-center justify-center w-8 h-8 rounded-full"
                   >
-                    <span className="text-xs font-bold text-white">{index + 1}</span>
+                    <span className="text-xs font-bold text-[#0b1f18]">{index + 1}</span>
                   </div>
                 ) : (
                   <div className="flex items-center justify-center w-8 h-8 rounded-full border-2 border-slate-300 bg-white">
@@ -47,9 +47,9 @@ export function Stepper({ steps, currentIndex }: StepperProps) {
                   className={[
                     'mt-2 text-xs font-medium text-center max-w-[80px] leading-tight',
                     isCompleted
-                      ? 'text-[#0F9D91]'
+                      ? 'text-passbook'
                       : isActive
-                        ? 'text-[#0F2A4A]'
+                        ? 'text-ink font-semibold'
                         : 'text-slate-400',
                   ].join(' ')}
                 >
@@ -62,7 +62,7 @@ export function Stepper({ steps, currentIndex }: StepperProps) {
                 <div
                   className={[
                     'flex-1 h-0.5 mx-2 mt-[-20px]',
-                    isCompleted ? 'bg-[#0F9D91]' : 'bg-slate-200',
+                    isCompleted ? 'bg-gradient-to-r from-passbook to-[#c99a3f]' : 'bg-slate-200',
                   ].join(' ')}
                   aria-hidden="true"
                 />

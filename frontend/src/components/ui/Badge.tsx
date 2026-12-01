@@ -35,8 +35,9 @@ export const Badge: React.FC<BadgeProps> = ({
     <span
       aria-label={label}
       className={[
-        "inline-flex items-center rounded-[2px] border px-2 py-0.5",
-        "text-[9.5px] font-semibold tracking-[0.08em] uppercase whitespace-nowrap",
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5",
+        "text-[9.5px] font-semibold tracking-[0.07em] uppercase whitespace-nowrap",
+        "before:content-[''] before:w-1.5 before:h-1.5 before:rounded-full before:bg-current before:opacity-70",
         toneClasses[tone],
       ].join(" ")}
     >

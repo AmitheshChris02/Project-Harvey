@@ -111,15 +111,15 @@ function GlobalSearch() {
   };
 
   return (
-    <div className="relative hidden lg:block w-64">
+    <div className="relative hidden lg:block w-72">
       <Search
         size={14}
-        className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+        className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
         aria-hidden="true"
       />
       <input
         type="search"
-        className="input !pl-9 !py-2 !bg-slate-50"
+        className="app-search"
         placeholder="Search assets, invoices…"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
@@ -180,10 +180,7 @@ function UserMenu() {
         aria-label={`User menu for ${user.name}`}
       >
         {/* Avatar circle with initials */}
-        <div
-          className="w-8 h-8 rounded-full bg-passbook-pale text-passbook text-xs font-semibold flex items-center justify-center select-none"
-          aria-hidden="true"
-        >
+        <div className="app-avatar select-none" aria-hidden="true">
           {userInitials}
         </div>
         <div className="hidden md:block text-left">
@@ -195,7 +192,7 @@ function UserMenu() {
 
       {open && (
         <div
-          className="absolute right-0 top-12 w-56 card p-2 z-30 shadow-none"
+          className="app-menu absolute right-0 top-12 w-56 p-2 z-30"
           role="menu"
           aria-label="User actions"
         >
@@ -211,7 +208,7 @@ function UserMenu() {
           <button
             type="button"
             role="menuitem"
-            className="w-full text-left text-xs p-2 text-margin hover:bg-margin-pale rounded-[2px] flex items-center gap-2"
+            className="w-full text-left text-xs p-2 text-margin hover:bg-margin-pale rounded-lg flex items-center gap-2"
             onClick={handleLogout}
           >
             <LogOut size={13} aria-hidden="true" />
@@ -237,7 +234,7 @@ function UserMenu() {
 export default function Header() {
   return (
     <header
-      className="h-[68px] bg-paper border-b border-rule sticky top-0 z-20 px-4 md:px-7 flex items-center justify-between gap-4"
+      className="app-header h-[68px] sticky top-0 z-20 pl-16 pr-4 lg:px-7 flex items-center justify-between gap-4"
       role="banner"
     >
       {/* Left: breadcrumb + global search */}

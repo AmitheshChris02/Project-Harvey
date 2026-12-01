@@ -26,7 +26,7 @@ export function ProgressBar({ value, label, className = '' }: ProgressBarProps) 
         className="w-full h-2 bg-slate-200 rounded-full overflow-hidden"
       >
         <div
-          className="h-full bg-[#0F9D91] rounded-full transition-all duration-300 ease-in-out"
+          className="h-full rounded-full bg-gradient-to-r from-passbook to-[#c99a3f] transition-all duration-500 ease-out"
           style={{ width: `${clamped}%` }}
         />
       </div>
