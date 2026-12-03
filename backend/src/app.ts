@@ -19,6 +19,8 @@ import workflowEventsRoutes from './routes/workflow-events.routes';
 import postValuationRoutes from './routes/post-valuation.routes';
 import citiOperationsRoutes from './routes/citi-operations.routes';
 import debugRoutes from './routes/debug.routes';
+import documentsRoutes from './routes/documents.routes';
+import payerLookupRoutes from './routes/payer-lookup.routes';
 
 const app = express();
 
@@ -44,6 +46,8 @@ app.use('/api/workflow-events', workflowEventsRoutes);
 // Not linked from the frontend anywhere — hit it directly (curl, browser, or Swagger's
 // "Try it out") while signed in as a governance/admin account.
 app.use('/api/debug', debugRoutes);
+app.use('/api/documents', documentsRoutes);
+app.use('/api', payerLookupRoutes);
 
 app.use(errorHandler);
 setupSwagger(app);

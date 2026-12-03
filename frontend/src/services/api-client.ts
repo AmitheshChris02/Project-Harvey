@@ -104,6 +104,7 @@ export type InvoiceDetails = {
   } | null;
   allowedActions: Array<{ code: string; method: string; href: string }>;
   attestations: Array<{ gateCode: string; decision: string; recordedAt: string }>;
+  documents?: SubmissionDocumentRef[];
   financingRequest: AssetFinancingSummary | null;
   financingHistory: AssetFinancingSummary[];
 };
@@ -218,17 +219,47 @@ export type Purchase = {
   failureCode: string | null;
 };
 
+export type SubmissionDocumentRef = {
+  id: string;
+  kind?: string;
+  fileName: string;
+  contentType?: string;
+  sizeBytes: string;
+  sha256?: string;
+  contentUrl?: string;
+};
+
 export type Submission = {
   id: string;
+  assetTypeCode?: string;
   status: string;
   revision: number;
   statusUrl: string;
-  draftFields: Record<string, unknown> | null;
+  createdAt?: string;
+  draftFields: ({ issuanceReference?: string; invoiceNumber?: string } & Record<string, unknown>) | null;
   reviewIssues: string[];
-  documents: Array<{ id: string; fileName: string; sizeBytes: string }>;
+  documents: SubmissionDocumentRef[];
   assetId: string | null;
   allowedActions: Array<{ code: string; method: string; href: string }>;
 };
+
+function uploadSubmissionPdf(path: '/invoices/submissions' | '/bonds/submissions', formData: FormData): Promise<Submission> {
+  const token = tokenProvider();
+  const headers = new Headers();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  headers.set('Idempotency-Key', ikey());
+  return fetch(`${BASE}/api${path}`, { method: 'POST', headers, body: formData })
+    .then(async (res) => {
+      const contentType = res.headers.get('content-type') ?? '';
+      if (!contentType.includes('application/json')) {
+        throw new Error('Backend returned an unexpected response — make sure the server is running.');
+      }
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error?.message ?? json?.error ?? `Upload failed (${res.status})`);
+      // Normalise: backend returns { submissionId } but internal code expects { id }
+      return { ...json, id: json.id ?? json.submissionId } as Submission;
+    });
+}
 
 export type BondSubmission = {
   submissionId: string;
@@ -262,22 +293,23 @@ export const api = {
 
   getSubmission: (id: string) => request<Submission>(`/invoices/submissions/${id}`),
 
-  uploadInvoice: (formData: FormData) => {
-    const token = tokenProvider();
+  uploadInvoice: (formData: FormData) => uploadSubmissionPdf('/invoices/submissions', formData),
+
+  openDocument: async (docId: string): Promise<void> => {
     const headers = new Headers();
+    const token = tokenProvider();
     if (token) headers.set('Authorization', `Bearer ${token}`);
-    headers.set('Idempotency-Key', ikey());
-    return fetch(`${BASE}/api/invoices/submissions`, { method: 'POST', headers, body: formData })
-      .then(async (res) => {
-        const contentType = res.headers.get('content-type') ?? '';
-        if (!contentType.includes('application/json')) {
-          throw new Error('Backend returned an unexpected response — make sure the server is running.');
-        }
-        const json = await res.json();
-        if (!res.ok) throw new Error(json?.error?.message ?? json?.error ?? `Upload failed (${res.status})`);
-        // Normalise: backend returns { submissionId } but internal code expects { id }
-        return { ...json, id: json.id ?? json.submissionId } as Submission;
-      });
+    const res = await fetch(`${BASE}/api/documents/${docId}/content`, { headers });
+    if (!res.ok) {
+      const text = await res.text();
+      let msg: string;
+      try { msg = (JSON.parse(text) as any).error?.message ?? (JSON.parse(text) as any).error ?? text; } catch { msg = text; }
+      throw new Error(msg || `Could not load PDF (${res.status})`);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    window.open(url, '_blank', 'noopener,noreferrer');
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
   },
 
   editDraft: (id: string, expectedRevision: number, fields: Record<string, unknown>) =>
@@ -292,10 +324,10 @@ export const api = {
       body: JSON.stringify({ expectedRevision }),
     }),
 
-  challengeSubmission: (id: string, keyId: string, expectedRevision: number) =>
+  challengeSubmission: (id: string, keyId: string | undefined, expectedRevision: number) =>
     request<{ challengeId: string; keyId: string; domain: string; payloadBase64: string }>(`/invoices/submissions/${id}/challenges`, {
       method: 'POST',
-      body: JSON.stringify({ keyId, expectedRevision }),
+      body: JSON.stringify({ ...(keyId ? { keyId } : {}), expectedRevision }),
     }),
 
   attestSubmission: (id: string, challengeId: string, keyId: string, demo = true) =>
@@ -309,6 +341,7 @@ export const api = {
 
   // ── Payer (OBLIGOR) ───────────────────────────────────────────────────────
   payerInvoices: () => request<{ items: PayerInvoice[] }>('/invoices/payer'),
+  payerLookup: () => request<{ organizations: string[] }>('/payer-lookup'),
 
   payerDecision: (id: string, decision: 'ACKNOWLEDGED' | 'DISPUTED', expectedLedgerVersion: string, reasonCode?: string) =>
     request<BackendAsset>(`/invoices/payer/${id}/decision`, {
@@ -401,19 +434,36 @@ export const api = {
       recordDate: string; dueDate: string; status: string;
     }> }>(`/assets/${assetId}/payments`),
 
-  // ── Bond issuance ─────────────────────────────────────────────────────────
-  issueBond: (body: Record<string, unknown>) =>
-    request<BondSubmission>('/bonds/submissions', {
-      method: 'POST',
-      body: JSON.stringify(body),
+  // ── Bond issuance (unified PDF intake) ────────────────────────────────────
+  uploadBond: (formData: FormData) => uploadSubmissionPdf('/bonds/submissions', formData),
+
+  listBondSubmissions: () => request<{ items: Submission[] }>('/bonds/submissions'),
+
+  getBondSubmission: (id: string) => request<Submission>(`/bonds/submissions/${id}`),
+
+  editBondDraft: (id: string, expectedRevision: number, fields: Record<string, unknown>) =>
+    request<Submission>(`/bonds/submissions/${id}/draft`, {
+      method: 'PATCH',
+      body: JSON.stringify({ expectedRevision, fields }),
     }),
 
-  getBondSubmission: (id: string) => request<{ status: string; assetId: string | null }>(`/bonds/submissions/${id}`),
+  verifyBondSubmission: (id: string, expectedRevision: number) =>
+    request<{ operationId: string; submissionId: string; status: string }>(`/bonds/submissions/${id}/verify`, {
+      method: 'POST',
+      body: JSON.stringify({ expectedRevision }),
+    }),
 
-  listBondSubmissions: () => request<{ items: Array<{
-    id: string; status: string; reviewIssues: string[]; createdAt: string; assetId: string | null;
-    draftFields: { issuanceReference: string; faceValueMinor: string; issueDate: string; maturityDate: string } | null;
-  }> }>('/bonds/submissions'),
+  challengeBondSubmission: (id: string, expectedRevision: number, keyId?: string) =>
+    request<{ challengeId: string; keyId: string; domain: string; payloadBase64: string }>(`/bonds/submissions/${id}/challenges`, {
+      method: 'POST',
+      body: JSON.stringify({ ...(keyId ? { keyId } : {}), expectedRevision }),
+    }),
+
+  attestBondSubmission: (id: string, challengeId: string, keyId: string, demo = true) =>
+    request<{ submissionId: string; operationId: string; status: string }>(`/bonds/submissions/${id}/attest`, {
+      method: 'POST',
+      body: JSON.stringify({ challengeId, keyId, demo }),
+    }),
 
   // ── Transactions ──────────────────────────────────────────────────────────
   transactions: () => request<BusinessTransaction[]>('/transactions'),
@@ -422,7 +472,7 @@ export const api = {
 
   // ── Citi Operations desk ──────────────────────────────────────────────────
   verificationQueue: () =>
-    request<{ items: Array<{ assetId: string; assetTypeCode: string; ledgerState: string; ledgerVersion: string; faceValueMinor: string; currency: string; originatorParticipantId: string }> }>('/operations/verification'),
+    request<{ items: Array<{ assetId: string; assetTypeCode: string; ledgerState: string; ledgerVersion: string; faceValueMinor: string; currency: string; originatorParticipantId: string; documents?: SubmissionDocumentRef[] }> }>('/operations/verification'),
 
   citiCollections: (status?: string, cursor?: string) => {
     const params = new URLSearchParams({ limit: '25' });

@@ -14,3 +14,4 @@ export * from './Timeline';
 export * from './ProgressBar';
 export * from './Tooltip';
 export { default as DemoDataLabel } from './DemoDataLabel';
+export * from './OrgCombobox';

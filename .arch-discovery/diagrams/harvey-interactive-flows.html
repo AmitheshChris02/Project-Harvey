@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Project Harvey · 01 Cross-Flow System Context</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    :root {
+      --color-paper: #f5f7fa;
+      --color-ink: #172b43;
+      --color-muted: #44566e;
+      --color-soft: #55677f;
+      --color-accent: #0b7a70;
+      --color-rule: rgba(23,43,67,0.12);
+      --font-sans: 'Inter', system-ui, sans-serif;
+      --font-serif: 'Instrument Serif', 'Noto Serif', serif;
+      --font-mono: 'Geist Mono', ui-monospace, monospace;
+      --motion-fast: 160ms;
+      --motion-step: 480ms;
+      --motion-hold: 900ms;
+      --motion-total: 5400ms;
+      --motion-ease: cubic-bezier(.2,.8,.2,1);
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 40px 28px;
+      color: var(--color-ink);
+      background: var(--color-paper);
+      font-family: var(--font-sans);
+    }
+    [data-motion-root] { width: min(100%, 1320px); max-width: 100%; min-width: 0; }
+    .eyebrow {
+      margin: 0 0 8px;
+      color: var(--color-muted);
+      font: 500 11px/1.4 var(--font-mono);
+      letter-spacing: .18em;
+      text-transform: uppercase;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font: 400 clamp(1.5rem, 2.4vw + .75rem, 2rem)/1.15 var(--font-serif);
+      letter-spacing: -.02em;
+      color: var(--color-ink);
+    }
+    .subtitle {
+      margin: 0 0 20px;
+      color: var(--color-muted);
+      font: 400 13px/1.5 var(--font-sans);
+      max-width: 80ch;
+    }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    svg { display: block; width: 100%; min-width: 1280px; }
+
+    .motion-ready [data-motion-item] {
+      opacity: .14;
+      transform: translateY(6px);
+      transform-box: fill-box;
+      transform-origin: center;
+      transition: opacity var(--motion-step) var(--motion-ease),
+                  transform var(--motion-step) var(--motion-ease);
+    }
+    .motion-ready [data-motion-item].is-visible,
+    .motion-ready[data-frame="end"] [data-motion-item],
+    .motion-ready[data-frame="static"] [data-motion-item] {
+      opacity: 1;
+      transform: none;
+    }
+    [data-motion-controls] {
+      display: none;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 16px;
+      padding-top: 16px;
+      border-top: 1px solid var(--color-rule);
+    }
+    .motion-ready [data-motion-controls] { display: flex; }
+    [data-motion-controls][hidden] { display: none !important; }
+    [data-motion-controls] button {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 8px 14px;
+      border: 1px solid var(--color-muted);
+      border-radius: 4px;
+      color: var(--color-ink);
+      background: #ffffff;
+      font: 600 12px/1 var(--font-sans);
+      cursor: pointer;
+    }
+    [data-motion-controls] button:hover { border-color: var(--color-accent); color: var(--color-accent); }
+    [data-motion-controls] button[aria-pressed="true"] {
+      border-color: var(--color-accent);
+      background: rgba(15,157,145,0.10);
+      color: var(--color-accent);
+    }
+    [data-motion-controls] button:focus-visible {
+      outline: 3px solid var(--color-accent);
+      outline-offset: 2px;
+    }
+    [data-motion-controls] button:disabled { cursor: not-allowed; opacity: .45; }
+    .keyboard-help {
+      margin-left: 8px;
+      color: var(--color-soft);
+      font: 400 11px/1.4 var(--font-mono);
+    }
+    [data-motion-status-visible] {
+      margin-left: auto;
+      color: var(--color-muted);
+      font: 500 12px/1.4 var(--font-mono);
+    }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0,0,0,0);
+      white-space: nowrap;
+      border: 0;
+    }
+    noscript p {
+      margin: 12px 0 0;
+      color: var(--color-muted);
+      font: 500 12px/1.4 var(--font-mono);
+    }
+    .summary-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr 0.95fr;
+      gap: 16px;
+      margin-top: 24px;
+    }
+    @media (max-width: 960px) { .summary-grid { grid-template-columns: 1fr; } }
+    .card {
+      background: #ffffff;
+      border: 1px solid var(--color-rule);
+      border-radius: 6px;
+      padding: 1.1rem 1.25rem;
+    }
+    .card-header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .card-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .card-dot.accent { background: var(--color-accent); }
+    .card-dot.link { background: #2563a8; }
+    .card-dot.ink { background: var(--color-ink); }
+    .card h3 { margin: 0; font: 600 13px/1.3 var(--font-sans); }
+    .card ul { margin: 0; padding-left: 16px; color: var(--color-muted); font: 400 11px/1.55 var(--font-mono); }
+    .card li + li { margin-top: 4px; }
+    .nav-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 20px;
+      padding-top: 14px;
+      border-top: 1px solid var(--color-rule);
+      font: 500 12px/1.4 var(--font-mono);
+    }
+    .nav-links a { color: #2563a8; text-decoration: none; }
+    .nav-links a:hover { text-decoration: underline; }
+
+    html[data-motion="static"] [data-motion-controls],
+    html[data-motion="static"] [data-motion-decorative] { display: none !important; }
+    html[data-motion="static"] [data-motion-item] {
+      opacity: 1 !important;
+      transform: none !important;
+      animation: none !important;
+      transition: none !important;
+    }
+    html[data-motion="step"] [data-motion-controls],
+    html[data-motion="step"] [data-motion-decorative] { display: none !important; }
+    html[data-motion="step"] [data-motion-item] {
+      animation: none !important;
+      transition: none !important;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: .001ms !important;
+        animation-iteration-count: 1 !important;
+        scroll-behavior: auto !important;
+        transition-duration: .001ms !important;
+      }
+      [data-motion-item] { opacity: 1 !important; transform: none !important; }
+      [data-motion-decorative] { display: none !important; }
+      [data-motion-controls] { display: none !important; }
+    }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+      [data-motion-controls], [data-motion-decorative] { display: none !important; }
+      [data-motion-item] {
+        opacity: 1 !important;
+        transform: none !important;
+        animation: none !important;
+        transition: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main data-motion-root data-motion-mode="step" data-step-count="6" data-step-current="6" data-frame="static" data-static-frame="complete">
+    <p class="eyebrow">01 · Cross-Flow System Context · Project Harvey (TASR)</p>
+    <h1>Five business flows across one shared rail</h1>
+    <p class="subtitle">Step through how F1 (Invoice), F2 (Municipal Bond), F3 (Financing & DvP), F4 (Coupon Servicing), and F5 (Governance) share the Express API, PostgreSQL outbox, and Drunix Fabric chaincode.</p>
+    <div class="diagram-container"><svg viewBox="0 0 1280 660" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="harvey-context-title harvey-context-desc">
+  <title id="harvey-context-title">Project Harvey cross-flow system architecture</title>
+  <desc id="harvey-context-desc">Shared architectural backbone across all five Harvey flows: React SPA, Express API, Ed25519 signer, PostgreSQL outbox, Local FS, PaymentPort simulator, LedgerPort, and Drunix Fabric chaincode.</desc>
+  <defs>
+    <marker id="f1-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#44566e"/></marker>
+    <marker id="f1-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#0b7a70"/></marker>
+    <marker id="f1-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2563a8"/></marker>
+  </defs>
+  <rect width="1280" height="660" fill="#f5f7fa"/>
+  <rect x="232" y="36" width="760" height="260" rx="8" fill="rgba(23,43,67,0.02)" stroke="rgba(23,43,67,0.16)" stroke-width="0.8"/><rect x="244" y="40" width="320" height="12" rx="2" fill="#f5f7fa"/><text x="250" y="49" fill="#55677f" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">EXPRESS API + IN-PROCESS WORKER (server.ts · RBAC 10 ROLES)</text><rect x="232" y="336" width="760" height="152" rx="8" fill="rgba(23,43,67,0.02)" stroke="rgba(23,43,67,0.16)" stroke-width="0.8"/><rect x="244" y="340" width="264" height="12" rx="2" fill="#f5f7fa"/><text x="250" y="349" fill="#55677f" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">OFF-CHAIN STATE · POSTGRESQL (PRISMA) + LOCAL FS</text><rect x="1024" y="36" width="224" height="452" rx="8" fill="rgba(37,99,168,0.04)" stroke="#2563a8" stroke-width="0.8" stroke-dasharray="4,3"/><rect x="1036" y="40" width="140" height="12" rx="2" fill="#f5f7fa"/><text x="1042" y="49" fill="#2563a8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">DRUNIX FABRIC · EXTERNAL</text>
+  <path d="M180,124 H264" fill="none" stroke="#2563a8" stroke-width="1.2" marker-end="url(#f1-arrow-link)"/><path d="M264,164 H180" fill="none" stroke="#2563a8" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#f1-arrow-link)"/><path d="M448,144 H536" fill="none" stroke="#44566e" stroke-width="1.2" marker-end="url(#harvey-arrow)"/><path d="M396,92 V76 Q396,68 404,68 H876 Q884,68 884,76 V92" fill="none" stroke="#44566e" stroke-width="1.2" marker-end="url(#harvey-arrow)"/><path d="M296,196 V372" fill="none" stroke="#44566e" stroke-width="1.2" marker-end="url(#harvey-arrow)"/><path d="M428,196 V372" fill="none" stroke="#44566e" stroke-width="1.2" marker-end="url(#harvey-arrow)"/><path d="M720,144 H796" fill="none" stroke="#44566e" stroke-width="1.2" marker-end="url(#harvey-arrow)"/><path d="M720,176 H748 Q756,176 756,184 V224 Q756,232 764,232 H796" fill="none" stroke="#44566e" stroke-width="1.2" marker-end="url(#harvey-arrow)"/><path d="M628,196 V372" fill="none" stroke="#44566e" stroke-width="1.2" marker-end="url(#harvey-arrow)"/><path d="M688,196 V468 Q688,476 680,476 H344 Q336,476 336,468 V456" fill="none" stroke="#44566e" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#harvey-arrow)"/><path d="M968,144 H1052" fill="none" stroke="#2563a8" stroke-width="1.6" marker-end="url(#f1-arrow-link)"/>
+  <rect x="188" y="104" width="60" height="12" rx="2" fill="#f5f7fa"/><text x="218" y="113" fill="#55677f" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">F1-F5 JWT</text><rect x="188" y="172" width="60" height="12" rx="2" fill="#f5f7fa"/><text x="218" y="181" fill="#55677f" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">F1-F2 SSE</text><rect x="460" y="124" width="76" height="12" rx="2" fill="#f5f7fa"/><text x="498" y="133" fill="#55677f" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ED25519 SIGN</text><rect x="600" y="48" width="64" height="12" rx="2" fill="#f5f7fa"/><text x="632" y="57" fill="#55677f" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">F1-F4 SYNC</text><rect x="264" y="304" width="68" height="12" rx="2" fill="#f5f7fa"/><text x="298" y="313" fill="#55677f" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">F1 SAVE PDF</text><rect x="380" y="304" width="76" height="12" rx="2" fill="#f5f7fa"/><text x="418" y="313" fill="#55677f" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">F1-F5 DB+JOB</text><rect x="548" y="304" width="80" height="12" rx="2" fill="#f5f7fa"/><text x="588" y="313" fill="#55677f" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">CLAIM+PROJECT</text><rect x="724" y="124" width="36" height="12" rx="2" fill="#f5f7fa"/><text x="742" y="133" fill="#55677f" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">F1-F4</text><rect x="712" y="240" width="36" height="12" rx="2" fill="#f5f7fa"/><text x="730" y="249" fill="#55677f" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">F3-F4</text><rect x="480" y="484" width="68" height="12" rx="2" fill="#f5f7fa"/><text x="514" y="493" fill="#55677f" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">F1 READ PDF</text><rect x="972" y="124" width="64" height="12" rx="2" fill="#f5f7fa"/><text x="1004" y="133" fill="#55677f" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">GRPC · TLS</text>
+  <g data-motion-item data-step="1" aria-label="Step 1: Shared SPA, RBAC API, and Ed25519 Participant Signer spine"><g data-node="f1-spa"><title>AppRouter + ProtectedRoute + AuthContext (Bearer JWT in localStorage)</title><rect x="32" y="92" width="148" height="104" rx="6" fill="#f5f7fa"/><rect x="32" y="92" width="148" height="104" rx="6" fill="rgba(68,86,110,0.10)" stroke="#55677f" stroke-width="1"/><rect x="40" y="98" width="44" height="12" rx="2" fill="none" stroke="#55677f" stroke-opacity="0.5" stroke-width="0.8"/><text x="62" y="107" fill="#55677f" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CLIENT</text><text x="106" y="128" fill="#172b43" font-size="12" font-weight="600" font-family="'Inter', system-ui, sans-serif" text-anchor="middle">React SPA</text><text x="106" y="144" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Originator · Issuer</text><text x="106" y="157" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Payer · Buyer · Ops</text><text x="106" y="170" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Regulator · Admin</text></g><g data-node="f1-api"><title>13 route modules, controllers, and services</title><rect x="264" y="92" width="184" height="104" rx="6" fill="#f5f7fa"/><rect x="264" y="92" width="184" height="104" rx="6" fill="#ffffff" stroke="#172b43" stroke-width="1"/><rect x="272" y="98" width="28" height="12" rx="2" fill="none" stroke="#172b43" stroke-opacity="0.5" stroke-width="0.8"/><text x="286" y="107" fill="#172b43" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">API</text><text x="356" y="128" fill="#172b43" font-size="12" font-weight="600" font-family="'Inter', system-ui, sans-serif" text-anchor="middle">Express API</text><text x="356" y="144" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">HS256 JWT + RBAC</text><text x="356" y="157" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">originatorScope()</text><text x="356" y="170" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Idempotency-Key</text></g><g data-node="f1-wk"><title>Shared participant-signer + outbox worker loop</title><rect x="536" y="92" width="184" height="104" rx="6" fill="#f5f7fa"/><rect x="536" y="92" width="184" height="104" rx="6" fill="#ffffff" stroke="#172b43" stroke-width="1"/><rect x="544" y="98" width="44" height="12" rx="2" fill="none" stroke="#172b43" stroke-opacity="0.5" stroke-width="0.8"/><text x="566" y="107" fill="#172b43" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">SIGNER</text><text x="628" y="128" fill="#172b43" font-size="12" font-weight="600" font-family="'Inter', system-ui, sans-serif" text-anchor="middle">Worker &amp; Signer</text><text x="628" y="144" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Ed25519 demo PEMs</text><text x="628" y="157" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Outbox 1 s poll</text><text x="628" y="170" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">FOR UPDATE SKIP LOCKED</text></g></g><g data-motion-item data-step="2" aria-label="Step 2: F1 Invoice Origination saves PDF to Local FS, extracts via worker, and notifies SPA"><g data-node="f1-fs"><title>Saved by submission.service, read by extract worker</title><rect x="264" y="372" width="136" height="84" rx="6" fill="#f5f7fa"/><rect x="264" y="372" width="136" height="84" rx="6" fill="rgba(23,43,67,0.05)" stroke="#44566e" stroke-width="1"/><rect x="272" y="378" width="24" height="12" rx="2" fill="none" stroke="#44566e" stroke-opacity="0.5" stroke-width="0.8"/><text x="284" y="387" fill="#44566e" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">FS</text><text x="332" y="408" fill="#172b43" font-size="12" font-weight="600" font-family="'Inter', system-ui, sans-serif" text-anchor="middle">Local FS</text><text x="332" y="424" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">invoice PDFs (0600)</text><text x="332" y="437" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">PRIVATE_DOCUMENT_DIR</text></g></g><g data-motion-item data-step="3" aria-label="Step 3: F2 Bond and F1 Invoice persist submissions, outbox jobs, and ledger projections in PostgreSQL"><g data-node="f1-pg"><title>40+ Prisma models; LISTEN/NOTIFY channel harvey_submission_changes</title><rect x="416" y="372" width="244" height="84" rx="6" fill="#f5f7fa"/><rect x="416" y="372" width="244" height="84" rx="6" fill="rgba(23,43,67,0.05)" stroke="#44566e" stroke-width="1"/><rect x="424" y="378" width="24" height="12" rx="2" fill="none" stroke="#44566e" stroke-opacity="0.5" stroke-width="0.8"/><text x="436" y="387" fill="#44566e" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">DB</text><text x="538" y="408" fill="#172b43" font-size="12" font-weight="600" font-family="'Inter', system-ui, sans-serif" text-anchor="middle">PostgreSQL (Prisma)</text><text x="538" y="424" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">AssetSubmission · Asset</text><text x="538" y="437" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">OutboxMessage · NOTIFY</text><text x="538" y="450" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Business/LedgerTx</text></g></g><g data-motion-item data-step="4" aria-label="Step 4: F3 Financing and DvP Settlement coordinate PaymentPort holds and LedgerPort transfers"><g data-node="f1-pay"><title>In-process bank simulator for DvP holds, releases, and collection receipts</title><rect x="796" y="208" width="172" height="68" rx="6" fill="#f5f7fa"/><rect x="796" y="208" width="172" height="68" rx="6" fill="rgba(23,43,67,0.02)" stroke="rgba(23,43,67,0.45)" stroke-width="1" stroke-dasharray="4,3"/><rect x="804" y="214" width="28" height="12" rx="2" fill="none" stroke="rgba(23,43,67,0.45)" stroke-opacity="0.5" stroke-width="0.8"/><text x="818" y="223" fill="rgba(23,43,67,0.45)" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">SIM</text><text x="882" y="240" fill="#172b43" font-size="12" font-weight="600" font-family="'Inter', system-ui, sans-serif" text-anchor="middle">PaymentPort</text><text x="882" y="254" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">paysim hold / release</text><text x="882" y="267" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">signed receipts</text></g></g><g data-motion-item data-step="5" aria-label="Step 5: F4 Coupon Servicing and LedgerPort submit endorsed transactions to Drunix Fabric"><g data-node="f1-lp"><title>GatewayLedgerAdapter (evaluate 5s, endorse 15s, submit 15s, commit 30s)</title><rect x="796" y="92" width="172" height="104" rx="6" fill="#f5f7fa"/><rect x="796" y="92" width="172" height="104" rx="6" fill="#ffffff" stroke="#172b43" stroke-width="1"/><rect x="804" y="98" width="48" height="12" rx="2" fill="none" stroke="#172b43" stroke-opacity="0.5" stroke-width="0.8"/><text x="828" y="107" fill="#172b43" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">ADAPTER</text><text x="882" y="128" fill="#172b43" font-size="12" font-weight="600" font-family="'Inter', system-ui, sans-serif" text-anchor="middle">LedgerPort</text><text x="882" y="144" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Fabric Gateway SDK</text><text x="882" y="157" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">relay · gov · checker</text><text x="882" y="170" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">or HTTP emulator</text></g></g><g data-motion-item data-step="6" aria-label="Step 6: Drunix Fabric peer and trusted-asset chaincode anchor state while F5 Governance reads PostgreSQL only"><g data-node="f1-fab"><title>External boundary: Fabric network + Harvey Go chaincode</title><rect x="1052" y="92" width="168" height="164" rx="6" fill="#f5f7fa"/><rect x="1052" y="92" width="168" height="164" rx="6" fill="rgba(15,157,145,0.10)" stroke="#0b7a70" stroke-width="1"/><rect x="1060" y="98" width="44" height="12" rx="2" fill="none" stroke="#0b7a70" stroke-opacity="0.5" stroke-width="0.8"/><text x="1082" y="107" fill="#0b7a70" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">LEDGER</text><text x="1136" y="128" fill="#172b43" font-size="12" font-weight="600" font-family="'Inter', system-ui, sans-serif" text-anchor="middle">Drunix + Chaincode</text><text x="1136" y="144" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Org1 Lite Peer :7051</text><text x="1136" y="157" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">trusted-asset (Go)</text><text x="1136" y="170" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Asset · Gov · Id · Query</text><text x="1136" y="183" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">YugabyteDB · KeyDB</text></g></g>
+  <line x1="32" y1="512" x2="1248" y2="512" stroke="rgba(23,43,67,0.12)" stroke-width="0.8"/><g data-motion-item data-step="2" aria-label="F1 · INVOICE: PDF → extract → verify → attest"><rect x="32" y="524" width="236" height="68" rx="6" fill="#ffffff" stroke="#172b43" stroke-width="1"/><text x="44" y="542" fill="#55677f" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em">F1 · INVOICE</text><text x="44" y="560" fill="#172b43" font-size="11" font-weight="600" font-family="'Inter', system-ui, sans-serif">PDF → extract → verify → attest</text><text x="44" y="578" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">RegisterAsset · RecordVerification</text></g><g data-motion-item data-step="3" aria-label="F2 · BOND: JSON issue → fixture attest"><rect x="276" y="524" width="236" height="68" rx="6" fill="#ffffff" stroke="#0b7a70" stroke-width="1"/><text x="288" y="542" fill="#0b7a70" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em">F2 · BOND</text><text x="288" y="560" fill="#172b43" font-size="11" font-weight="600" font-family="'Inter', system-ui, sans-serif">JSON issue → fixture attest</text><text x="288" y="578" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">RegisterAsset · AnchorValuation(coupon)</text></g><g data-motion-item data-step="4" aria-label="F3 · FINANCING: OpenOffering → Purchase → DvP"><rect x="520" y="524" width="236" height="68" rx="6" fill="#ffffff" stroke="#172b43" stroke-width="1"/><text x="532" y="542" fill="#55677f" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em">F3 · FINANCING</text><text x="532" y="560" fill="#172b43" font-size="11" font-weight="600" font-family="'Inter', system-ui, sans-serif">OpenOffering → Purchase → DvP</text><text x="532" y="578" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Reserve → Transfer → ConfirmReleased</text></g><g data-motion-item data-step="5" aria-label="F4 · SERVICING: Snapshot → Due → Funding"><rect x="764" y="524" width="236" height="68" rx="6" fill="#ffffff" stroke="#172b43" stroke-width="1"/><text x="776" y="542" fill="#55677f" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em">F4 · SERVICING</text><text x="776" y="560" fill="#172b43" font-size="11" font-weight="600" font-family="'Inter', system-ui, sans-serif">Snapshot → Due → Funding</text><text x="776" y="578" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">ApproveBatch → Payout → RedeemAsset</text></g><g data-motion-item data-step="6" aria-label="F5 · GOVERNANCE: Network · Orgs · Audit · Tx"><rect x="1008" y="524" width="236" height="68" rx="6" fill="#ffffff" stroke="#0b7a70" stroke-width="1"/><text x="1020" y="542" fill="#0b7a70" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em">F5 · GOVERNANCE</text><text x="1020" y="560" fill="#172b43" font-size="11" font-weight="600" font-family="'Inter', system-ui, sans-serif">Network · Orgs · Audit · Tx</text><text x="1020" y="578" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">PostgreSQL Prisma reads only (no Fabric)</text></g>
+  <line x1="32" y1="612" x2="1248" y2="612" stroke="rgba(23,43,67,0.10)" stroke-width="0.8"/><text x="32" y="632" fill="#44566e" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">LEGEND</text><line x1="108" y1="628" x2="136" y2="628" stroke="#44566e" stroke-width="1.2"/><text x="144" y="631" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">sync / worker call</text><line x1="268" y1="628" x2="296" y2="628" stroke="#44566e" stroke-width="1.2" stroke-dasharray="4,3"/><text x="304" y="631" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">async return / read</text><line x1="432" y1="628" x2="460" y2="628" stroke="#2563a8" stroke-width="1.2"/><text x="468" y="631" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">HTTPS · gRPC (external)</text><rect x="620" y="622" width="20" height="12" rx="3" fill="rgba(68,86,110,0.10)" stroke="#55677f" stroke-width="1"/><text x="648" y="631" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">client</text><rect x="704" y="622" width="20" height="12" rx="3" fill="#ffffff" stroke="#172b43" stroke-width="1"/><text x="732" y="631" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">service</text><rect x="792" y="622" width="20" height="12" rx="3" fill="rgba(23,43,67,0.05)" stroke="#44566e" stroke-width="1"/><text x="820" y="631" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">store</text><rect x="868" y="622" width="20" height="12" rx="3" fill="rgba(15,157,145,0.10)" stroke="#0b7a70" stroke-width="1"/><text x="896" y="631" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">focal ledger</text><rect x="984" y="622" width="20" height="12" rx="3" fill="rgba(23,43,67,0.02)" stroke="rgba(23,43,67,0.45)" stroke-width="1" stroke-dasharray="4,3"/><text x="1012" y="631" fill="#44566e" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">simulated</text>
+</svg></div>
+    <div data-motion-controls role="group" aria-label="Diagram playback controls">
+      <button type="button" data-motion-action="prev">Previous</button>
+      <button type="button" data-motion-action="play" aria-pressed="false">Play</button>
+      <button type="button" data-motion-action="pause" aria-pressed="true">Pause</button>
+      <button type="button" data-motion-action="next">Next</button>
+      <button type="button" data-motion-action="replay">Replay</button>
+      <span class="keyboard-help">←/→ step · Space play/pause · R replay · Home/End jump</span>
+      <span data-motion-status-visible aria-hidden="true">Step <span data-motion-step-label>6</span> of 6</span>
+    </div>
+    <p class="sr-only" data-motion-status role="status" aria-live="polite" aria-atomic="true"></p>
+    <noscript><p>Animation controls require JavaScript. The complete final diagram is shown above.</p></noscript>
+    <section class="summary-grid" aria-label="Cross-cutting architectural notes">
+  <div class="card">
+    <p class="eyebrow">CONSISTENCY &amp; RETRIES</p>
+    <div class="card-header"><span class="card-dot accent"></span><h3>Outbox + Ledger Reconciliation</h3></div>
+    <ul>
+      <li>OutboxMessage uses FOR UPDATE SKIP LOCKED (120 s lease) and backoff up to 60 s.</li>
+      <li>LedgerTransaction tracks attempts; UNKNOWN outcomes trigger ReadRegistrationResult or retry.</li>
+      <li>No Redis/MQ at runtime despite unused bullmq/ioredis deps in package.json.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <p class="eyebrow">AUTH &amp; SIGNING</p>
+    <div class="card-header"><span class="card-dot link"></span><h3>RBAC + Participant Ed25519</h3></div>
+    <ul>
+      <li>HS256 JWT + 10-role RBAC (ROLE_PERMISSIONS) + originatorScope() row isolation.</li>
+      <li>Backend submits via 3 Fabric identities (relay, governance, checker); user intent uses Ed25519 transient proofs.</li>
+      <li>F5 Governance endpoints read PostgreSQL projections only—zero Fabric queries.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <p class="eyebrow">BOUNDARIES &amp; SIMULATORS</p>
+    <div class="card-header"><span class="card-dot ink"></span><h3>External &amp; Demo Gates</h3></div>
+    <ul>
+      <li>Fabric gRPC (Org1 Lite Peer :7051) is the sole external boundary; dev supports HTTP emulator.</li>
+      <li>PaymentPort (paysim) and fixture verifier (HARVEY_FIXTURE_VERIFIER) simulate bank/issuer rails.</li>
+      <li>Drunix chaincode event listener &amp; commit tracker remain unimplemented stubs.</li>
+    </ul>
+  </div>
+</section>
+    <nav class="nav-links" aria-label="Flow explorer views">
+  <span>Views:</span>
+  <a href="harvey-interactive-flows.html">01 · Cross-Flow System Context</a>
+  <a href="harvey-flow-origination.html">02 · F1 Invoice vs. F2 Bond Origination</a>
+  <a href="harvey-flow-post-valuation.html">03 · F3 DvP Settlement &amp; F4 Servicing</a>
+  <a href="harvey-unified-architecture.html">00 · Static + Ownership Split Overview</a>
+</nav>
+  </main>
+  <script data-diagram-controls>
+    (() => {
+      const params = new URLSearchParams(location.search);
+      const staticOverride = params.get('motion') === 'static' || document.documentElement.dataset.motion === 'static';
+      const requestedStep = params.get('step');
+      const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+      document.fonts.ready.then(() => { document.documentElement.dataset.fontsReady = 'true'; });
+
+      document.querySelectorAll('[data-motion-root]').forEach((root) => {
+        const count = Number(root.dataset.stepCount);
+        const hold = parseFloat(getComputedStyle(root).getPropertyValue('--motion-hold')) || 720;
+        const parsedStep = requestedStep !== null && /^\d+$/.test(requestedStep) ? Number(requestedStep) : null;
+        const exactStep = params.get('motion') === 'step' && Number.isSafeInteger(parsedStep) && parsedStep >= 0 && parsedStep <= count ? parsedStep : null;
+        const items = [...root.querySelectorAll('[data-motion-item]')];
+        const labels = Array.from({ length: count + 1 }, (_, index) => index === 0
+          ? 'Ready'
+          : items.filter((item) => !item.hasAttribute('data-motion-decorative') && Number(item.dataset.step) === index)
+              .map((item) => item.getAttribute('aria-label')).join('; '));
+        const controls = root.querySelector('[data-motion-controls]');
+        const status = root.querySelector('[data-motion-status]');
+        const visibleStep = root.querySelector('[data-motion-step-label]');
+        let step = count;
+        let timer = 0;
+        let playing = false;
+        let stepBeforeReduce = 0;
+        let resumeAfterReduce = root.dataset.motionMode === 'reveal';
+
+        const buttons = (action) => controls.querySelector(`[data-motion-action="${action}"]`);
+        const clearClock = () => { window.clearTimeout(timer); timer = 0; };
+        const announce = () => { status.textContent = `Step ${step} of ${count}: ${labels[step] || 'Complete'}`; };
+        const setControlsAvailable = (available) => {
+          controls.hidden = !available;
+          controls.setAttribute('aria-hidden', String(!available));
+          controls.dataset.playbackDisabled = String(!available);
+          controls.querySelectorAll('button').forEach((control) => { control.disabled = !available; });
+        };
+
+        function render(next, userInitiated = false) {
+          step = Math.max(0, Math.min(count, next));
+          root.dataset.stepCurrent = String(step);
+          root.dataset.frame = step === count ? 'end' : step === 0 ? 'start' : 'step';
+          items.forEach((item) => {
+            const itemStep = Number(item.dataset.step);
+            item.classList.toggle('is-visible', itemStep <= step);
+            item.classList.toggle('is-current', itemStep === step);
+          });
+          if (visibleStep) visibleStep.textContent = String(step);
+          const unavailable = controls.dataset.playbackDisabled === 'true';
+          buttons('prev').disabled = unavailable || step === 0;
+          buttons('next').disabled = unavailable || step === count;
+          if (userInitiated) announce();
+        }
+
+        function pause(userInitiated = false) {
+          clearClock();
+          playing = false;
+          root.classList.remove('is-playing');
+          buttons('play').setAttribute('aria-pressed', 'false');
+          buttons('pause').setAttribute('aria-pressed', 'true');
+          if (userInitiated) status.textContent = `Paused at step ${step} of ${count}`;
+        }
+
+        function finish() {
+          pause(false);
+          root.dataset.frame = 'end';
+          status.textContent = `Complete · step ${count} of ${count}`;
+        }
+
+        function tick() {
+          if (!playing) return;
+          if (step >= count) { finish(); return; }
+          render(step + 1, false);
+          if (step >= count) { finish(); return; }
+          timer = window.setTimeout(tick, hold);
+        }
+
+        function play(fromStart = false, userInitiated = false) {
+          clearClock();
+          if (fromStart || step >= count) render(0, userInitiated);
+          playing = true;
+          root.classList.add('is-playing');
+          buttons('play').setAttribute('aria-pressed', 'true');
+          buttons('pause').setAttribute('aria-pressed', 'false');
+          timer = window.setTimeout(tick, hold);
+        }
+
+        controls.addEventListener('click', (event) => {
+          const button = event.target.closest('[data-motion-action]');
+          if (!button) return;
+          const action = button.dataset.motionAction;
+          if (action === 'play') play(false, true);
+          if (action === 'pause') pause(true);
+          if (action === 'replay') play(true, true);
+          if (action === 'prev') { pause(false); render(step - 1, true); }
+          if (action === 'next') { pause(false); render(step + 1, true); }
+        });
+
+        root.addEventListener('keydown', (event) => {
+          if (event.target.matches('input, textarea, select, a[href]')) return;
+          const keys = { ArrowLeft: step - 1, ArrowRight: step + 1, Home: 0, End: count };
+          if (event.code === 'Space' && !event.target.closest('button')) {
+            event.preventDefault();
+            playing ? pause(true) : play(false, true);
+            return;
+          }
+          if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'r') {
+            event.preventDefault();
+            play(true, true);
+            return;
+          }
+          if (!(event.key in keys)) return;
+          event.preventDefault();
+          pause(false);
+          render(keys[event.key], true);
+        });
+
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'hidden' && playing) pause(false);
+        });
+        reduce.addEventListener('change', (event) => {
+          if (event.matches && root.dataset.motionState !== 'reduced') {
+            stepBeforeReduce = step;
+            resumeAfterReduce = playing;
+          }
+          pause(false);
+          if (event.matches) {
+            setControlsAvailable(false);
+            render(count, false);
+            root.dataset.frame = 'static';
+            root.dataset.motionState = 'reduced';
+            status.textContent = 'Reduced motion · complete static frame · playback controls unavailable';
+          } else if (staticOverride || root.dataset.motionMode === 'none') {
+            setControlsAvailable(false);
+            render(count, false);
+            root.dataset.frame = 'static';
+            root.dataset.motionState = 'static';
+            status.textContent = 'Static frame · complete diagram · playback controls unavailable';
+          } else {
+            delete root.dataset.motionState;
+            if (exactStep !== null) {
+              setControlsAvailable(false);
+              render(exactStep, false);
+              root.dataset.frame = 'step';
+              root.dataset.motionState = 'test';
+              status.textContent = `Test frame · step ${step} of ${count} · playback controls unavailable`;
+            } else {
+              setControlsAvailable(true);
+              render(stepBeforeReduce, false);
+              status.textContent = `Ready · step ${step} of ${count}`;
+              if (resumeAfterReduce && root.dataset.motionMode === 'reveal') {
+                play(false, false);
+              }
+            }
+            resumeAfterReduce = false;
+          }
+        });
+
+        if (staticOverride) {
+          document.documentElement.dataset.motion = 'static';
+          pause(false);
+          setControlsAvailable(false);
+          render(count, false);
+          root.dataset.frame = 'static';
+          root.dataset.motionState = 'static';
+          status.textContent = 'Static frame · complete diagram · playback controls unavailable';
+        } else if (reduce.matches || root.dataset.motionMode === 'none') {
+          pause(false);
+          setControlsAvailable(false);
+          render(count, false);
+          root.dataset.frame = 'static';
+          root.dataset.motionState = reduce.matches ? 'reduced' : 'static';
+          status.textContent = reduce.matches
+            ? 'Reduced motion · complete static frame · playback controls unavailable'
+            : 'Static frame · complete diagram · playback controls unavailable';
+        } else if (exactStep !== null) {
+          document.documentElement.dataset.motion = 'step';
+          pause(false);
+          setControlsAvailable(false);
+          render(exactStep, false);
+          root.dataset.frame = 'step';
+          root.dataset.motionState = 'test';
+          status.textContent = `Test frame · step ${step} of ${count} · playback controls unavailable`;
+        } else if (root.dataset.motionMode === 'reveal') {
+          setControlsAvailable(true);
+          render(0, false);
+          play(false, false);
+        } else {
+          pause(false);
+          setControlsAvailable(true);
+          render(0, false);
+          status.textContent = `Ready · step 0 of ${count}`;
+        }
+        root.classList.add('motion-ready');
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -3,7 +3,7 @@ import { Link, Navigate } from 'react-router-dom';
 import LoginForm from '../features/auth/LoginForm';
 import { useAuth } from '../contexts/AuthContext';
 
-const DEMO_PASSWORD = 'Harvey@123';
+const DEMO_PASSWORD = 'Password123';
 
 /** Seeded accounts from the demo (npm run seed:demo). Choosing one fills the slip. */
 const DEMO_IDENTITIES = [

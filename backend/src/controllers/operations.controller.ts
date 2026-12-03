@@ -15,14 +15,31 @@ export async function getVerificationQueue(req: Request, res: Response, next: Ne
         assetId: true, assetTypeCode: true, ledgerState: true, ledgerVersion: true,
         faceValueMinor: true, currency: true, originatorParticipantId: true,
         counterpartyParticipantId: true, registeredAt: true,
+        registrationVersion: {
+          select: {
+            submission: {
+              select: {
+                documents: {
+                  select: { id: true, kind: true, fileName: true, sizeBytes: true, sha256: true },
+                  orderBy: { createdAt: 'asc' },
+                },
+              },
+            },
+          },
+        },
       },
       orderBy: { registeredAt: 'asc' },
       take: 100,
     });
     res.json({
-      items: items.map((a) => ({
+      items: items.map(({ registrationVersion, ...a }) => ({
         ...a,
         faceValueMinor: a.faceValueMinor.toString(),
+        documents: (registrationVersion?.submission.documents ?? []).map((doc) => ({
+          ...doc,
+          sizeBytes: doc.sizeBytes.toString(),
+          contentUrl: `/api/documents/${doc.id}/content`,
+        })),
       })),
     });
   } catch (e) { next(e); }

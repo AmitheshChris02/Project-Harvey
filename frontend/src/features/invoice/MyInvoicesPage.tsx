@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Badge, Button, Card, EmptyState, ErrorState, Input, Modal, Skeleton } from '../../components/ui';
+import { Badge, Button, Card, EmptyState, ErrorState, Input, Modal, OrgCombobox, Skeleton } from '../../components/ui';
+import { useAuth } from '../../contexts/AuthContext';
 import { api, type Submission } from '../../services/api-client';
 import AssetLifecycle from './wizard/AssetLifecycle';
 
@@ -43,6 +44,15 @@ export default function MyInvoicesPage() {
     currency: 'INR',
   });
 
+  const { user } = useAuth();
+
+  const payerLookupQuery = useQuery({
+    queryKey: ['payer-lookup'],
+    queryFn: () => api.payerLookup(),
+    staleTime: 5 * 60 * 1000,
+  });
+  const payerOrgs = payerLookupQuery.data?.organizations ?? [];
+
   const query = useQuery({
     queryKey: ['my-submissions'],
     queryFn: () => api.listSubmissions(),
@@ -71,7 +81,7 @@ export default function MyInvoicesPage() {
     const existing = (sub.draftFields as any) || {};
     setDraftFields({
       invoiceNumber: existing.invoiceNumber || 'INV-2026-0143',
-      supplierName: existing.supplierName || 'SteelCo Pvt Ltd',
+      supplierName: existing.supplierName || (user?.organization ?? ''),
       payerName: existing.payerName || 'Tata Motors Ltd',
       invoiceDate: existing.invoiceDate || '2026-11-01',
       dueDate: existing.dueDate || '2026-12-01',
@@ -114,13 +124,22 @@ export default function MyInvoicesPage() {
     setBusy(true);
     setActionError('');
     try {
-      const ch = await api.challengeSubmission(sub.id, 'steelco-signing', sub.revision);
+      const ch = await api.challengeSubmission(sub.id, undefined, sub.revision);
       await api.attestSubmission(sub.id, ch.challengeId, ch.keyId, true);
       qc.invalidateQueries({ queryKey: ['my-submissions'] });
     } catch (e: any) {
       setActionError(e.message ?? 'Signing failed');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleViewPdf = async (docId: string) => {
+    setActionError('');
+    try {
+      await api.openDocument(docId);
+    } catch (e: any) {
+      setActionError(e.message ?? 'Could not open PDF');
     }
   };
 
@@ -202,6 +221,16 @@ export default function MyInvoicesPage() {
                   </td>
                   <td className="p-4 text-right">
                     <div className="flex items-center justify-end gap-2">
+                      {sub.documents?.[0] && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => handleViewPdf(sub.documents[0].id)}
+                          disabled={busy}
+                        >
+                          View PDF
+                        </Button>
+                      )}
                       {canEdit && (
                         <Button
                           size="sm"
@@ -230,7 +259,7 @@ export default function MyInvoicesPage() {
                           Sign &amp; Register
                         </Button>
                       )}
-                      {!canEdit && !canVerify && !canSign && (
+                      {!sub.documents?.[0] && !canEdit && !canVerify && !canSign && (
                         <span className="text-xs text-slate-400">—</span>
                       )}
                     </div>
@@ -266,15 +295,20 @@ export default function MyInvoicesPage() {
               value={draftFields.currency}
               disabled
             />
-            <Input
-              label="Supplier (Originator)"
-              value={draftFields.supplierName}
-              onChange={(e) => setDraftFields({ ...draftFields, supplierName: e.target.value })}
-            />
-            <Input
+            <div className="flex flex-col gap-1">
+              <label className="text-[11.5px] font-medium text-slate-500 select-none">
+                Supplier (Originator)
+              </label>
+              <div className="w-full rounded-xl border border-rule-strong bg-slate-50 px-3.5 py-2.5 text-sm text-slate-700">
+                {draftFields.supplierName || <span className="text-slate-400">—</span>}
+              </div>
+            </div>
+            <OrgCombobox
               label="Payer (Obligor)"
               value={draftFields.payerName}
-              onChange={(e) => setDraftFields({ ...draftFields, payerName: e.target.value })}
+              onChange={(name) => setDraftFields({ ...draftFields, payerName: name })}
+              options={payerOrgs}
+              placeholder="Search organisations…"
             />
             <Input
               label="Invoice Date (YYYY-MM-DD)"

@@ -10,12 +10,14 @@
     "db:migrate": "prisma migrate dev",
     "db:generate": "prisma generate",
     "db:studio": "prisma studio",
-    "test": "jest",
-    "test:watch": "jest --watch",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
+    "test:watch": "node --experimental-vm-modules node_modules/jest/bin/jest.js --watch",
     "db:seed": "tsx prisma/seed.ts",
     "seed:demo": "tsx prisma/seed-demo.ts",
+    "drunix:bootstrap": "tsx scripts/bootstrap-drunix.ts",
+    "generate:samples": "tsx scripts/generate-sample-pdfs.ts",
     "worker": "tsx watch src/workers/main.ts",
-    "test:integration": "jest -c jest.integration.config.js --runInBand"
+    "test:integration": "node --experimental-vm-modules node_modules/jest/bin/jest.js -c jest.integration.config.js --runInBand"
   },
   "jest": {
     "preset": "ts-jest",

@@ -25,7 +25,20 @@ router.get<{ id: string }>('/:id/details', authenticate, authorize('assets:read'
       select: {
         assetId: true, assetTypeCode: true, originatorParticipantId: true, counterpartyParticipantId: true, ledgerState: true, ledgerVersion: true, ledgerTxId: true,
         claimNamespace: true, verifiedReference: true, documentHash: true, attributesHash: true,
-        registrationVersion: { select: { id: true, reviewedFields: true } },
+        registrationVersion: {
+          select: {
+            id: true,
+            reviewedFields: true,
+            submission: {
+              select: {
+                documents: {
+                  select: { id: true, kind: true, fileName: true, sizeBytes: true, sha256: true },
+                  orderBy: { createdAt: 'asc' },
+                },
+              },
+            },
+          },
+        },
         attestations: { orderBy: { recordedAt: 'asc' } },
         valuations: { orderBy: { recordedAt: 'desc' }, include: { decision: true, bondTerms: true } },
       },
@@ -41,8 +54,18 @@ router.get<{ id: string }>('/:id/details', authenticate, authorize('assets:read'
       select: { id: true, type: true, cachedResponse: true },
     });
     const financingHistory = await assetFinancingHistory(asset.assetId);
+    const canViewDocuments = custodian || asset.originatorParticipantId === participant;
     res.json({
-      ...asset, submissionVersionId: registrationVersion.id, invoiceDetails: registrationVersion.reviewedFields,
+      ...asset,
+      submissionVersionId: registrationVersion.id,
+      invoiceDetails: registrationVersion.reviewedFields,
+      documents: canViewDocuments
+        ? registrationVersion.submission.documents.map((doc) => ({
+            ...doc,
+            sizeBytes: doc.sizeBytes.toString(),
+            contentUrl: `/api/documents/${doc.id}/content`,
+          }))
+        : [],
       valuation: valuation ? {
         valuationId: valuation.valuationId, amountMinor: valuation.amountMinor.toString(), currency: valuation.currency,
         minUnits: valuation.minUnits?.toString() ?? null, maxUnits: valuation.maxUnits?.toString() ?? null,

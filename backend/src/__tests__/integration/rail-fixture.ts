@@ -108,6 +108,9 @@ export async function login(user: string) {
     userId,
     get: (url: string) => auth(request(app).get(url)),
     post: (url: string, body: object = {}) => auth(request(app).post(url)).send(body),
+    patch: (url: string, body: object = {}) => auth(request(app).patch(url)).send(body),
+    upload: (url: string, pdf: Buffer, fileName = 'document.pdf') =>
+      auth(request(app).post(url)).attach('file', pdf, { filename: fileName, contentType: 'application/pdf' }),
   };
 }
 export type Session = Awaited<ReturnType<typeof login>>;
@@ -169,8 +172,18 @@ export async function citiValues(citi: Session, assetId: string, valuation: Reco
   return valued.body.operationId as string;
 }
 
-import { registerInvoice } from '../../workers/register-invoice';
-const handlers: Record<string, (job: any) => Promise<void>> = { ...servicingHandlers, [SETTLEMENT_JOB]: runSettlement, REGISTER_BOND: registerInvoice };
+import { runExtraction } from '../../workers/extract';
+import { registerInvoice, verifyBond, verifyInvoice } from '../../workers/register-invoice';
+const handlers: Record<string, (job: any) => Promise<void>> = {
+  ...servicingHandlers,
+  [SETTLEMENT_JOB]: runSettlement,
+  EXTRACT_INVOICE: runExtraction,
+  EXTRACT_BOND: runExtraction,
+  VERIFY_INVOICE: verifyInvoice,
+  VERIFY_BOND: verifyBond,
+  REGISTER_INVOICE: registerInvoice,
+  REGISTER_BOND: registerInvoice,
+};
 
 /** Makes matching pending jobs due now and runs every due job of the selected types. */
 export async function runJobs(filter: { prefix?: string; jobTypes?: string[] } = {}, max = 60) {

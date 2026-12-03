@@ -6,7 +6,7 @@ import { getGatewayConnection } from '../integrations/drunix/gateway';
 import { encodeGoBytes } from '../lib/canonical/go-json';
 import { RegistrationProofSpec } from '../lib/canonical/specs';
 import { sha256Hex } from '../lib/crypto/digest';
-import { verifiedStatement } from '../services/registration.service';
+import { verifiedBondStatement, verifiedStatement } from '../services/registration.service';
 
 const payloadSchema = z.object({ versionId: z.string().uuid(), organizationId: z.string(), userId: z.string().optional() });
 const resultSchema = z.object({ assetId: z.string(), ledgerVersion: z.string(), state: z.string() });
@@ -56,6 +56,24 @@ export async function verifyInvoice(job: OutboxMessage) {
     if (verified) {
       await tx.submissionVersion.update({ where: { id: version.id }, data: {
         signedStatement: verified.statement, claimNamespace: 'GST_IRN', verifiedReference: verified.reference,
+      } });
+      await tx.signedEvidence.create({ data: {
+        versionId: version.id, kind: 'ISSUER_ENVELOPE', issuerId: 'demo-verifier', keyId: 'demo-issuer',
+        format: 'HARVEY_RAIL_STATEMENT_V1', payloadHash: sha256Hex(verified.envelope), payload: verified.envelope,
+      } });
+    }
+    await finish(tx, job, version.submission.revision, verified ? 'AWAITING_SIGNATURE' : 'REVIEW_REQUIRED',
+      details.organizationId, verified ? undefined : 'VERIFIER_MISMATCH');
+  });
+}
+
+export async function verifyBond(job: OutboxMessage) {
+  const { version, details } = await load(job);
+  const verified = await verifiedBondStatement(version);
+  await prisma.$transaction(async (tx) => {
+    if (verified) {
+      await tx.submissionVersion.update({ where: { id: version.id }, data: {
+        signedStatement: verified.statement, claimNamespace: 'SEBI_ISIN', verifiedReference: verified.reference,
       } });
       await tx.signedEvidence.create({ data: {
         versionId: version.id, kind: 'ISSUER_ENVELOPE', issuerId: 'demo-verifier', keyId: 'demo-issuer',

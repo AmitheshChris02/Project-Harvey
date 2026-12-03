@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Badge, Button, Card, EmptyState, ErrorState, Input, Modal, Skeleton } from '../../../components/ui';
-import { api } from '../../../services/api-client';
+import { api, type SubmissionDocumentRef } from '../../../services/api-client';
 import { inr } from '../../../utils/format';
 
 type QueueItem = {
@@ -12,6 +12,7 @@ type QueueItem = {
   faceValueMinor: string;
   currency: string;
   originatorParticipantId: string;
+  documents?: SubmissionDocumentRef[];
 };
 
 type ValuationFields = {
@@ -52,6 +53,15 @@ export default function ValidationQueue() {
 
   const closeVerify = () => { setVerifying(null); setError(''); };
   const closeValuate = () => { setValuating(null); setError(''); };
+
+  const openPdf = async (docId: string) => {
+    setError('');
+    try {
+      await api.openDocument(docId);
+    } catch (e: any) {
+      setError(e.message ?? 'Could not open submitted PDF');
+    }
+  };
 
   const openValuate = (asset: QueueItem) => {
     const face = Number(asset.faceValueMinor);
@@ -156,11 +166,18 @@ export default function ValidationQueue() {
                   <Badge tone={tone}>{asset.ledgerState.replaceAll('_', ' ')}</Badge>
                 </div>
               </div>
-              {needsValuation ? (
-                <Button size="sm" onClick={() => openValuate(asset)}>Valuate</Button>
-              ) : (
-                <Button size="sm" onClick={() => setVerifying(asset)}>Verify</Button>
-              )}
+              <div className="flex items-center gap-2">
+                {asset.documents?.[0] && (
+                  <Button size="sm" variant="secondary" onClick={() => openPdf(asset.documents![0].id)}>
+                    View PDF
+                  </Button>
+                )}
+                {needsValuation ? (
+                  <Button size="sm" onClick={() => openValuate(asset)}>Valuate</Button>
+                ) : (
+                  <Button size="sm" onClick={() => setVerifying(asset)}>Verify</Button>
+                )}
+              </div>
             </div>
           </Card>
         );
@@ -169,9 +186,16 @@ export default function ValidationQueue() {
       {/* ── Verification modal ── */}
       <Modal open={!!verifying} onClose={closeVerify} title="Custodian verification">
         <div className="space-y-4">
-          <p className="text-sm text-slate-600">
-            Confirm all three checks pass for <strong>{verifying?.assetId}</strong>.
-          </p>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm text-slate-600">
+              Confirm all three checks pass for <strong>{verifying?.assetId}</strong>.
+            </p>
+            {verifying?.documents?.[0] && (
+              <Button size="sm" variant="secondary" onClick={() => openPdf(verifying.documents![0].id)}>
+                View submitted PDF
+              </Button>
+            )}
+          </div>
           <ul className="space-y-2 rounded-lg bg-slate-50 p-4 text-sm">
             <li className="flex items-center gap-2">
               <span className="text-teal-600">✓</span>

@@ -4,13 +4,15 @@ import prisma from '../config/prisma';
 import { claimJob } from '../repositories/outbox.repository';
 import { closeGateway } from '../integrations/drunix/gateway';
 import { runExtraction } from './extract';
-import { registerInvoice, verifyInvoice } from './register-invoice';
+import { registerInvoice, verifyBond, verifyInvoice } from './register-invoice';
 import { runSettlement, SETTLEMENT_JOB } from '../services/settlement.service';
 import { servicingHandlers } from '../services/servicing.service';
 
 const handlers = {
   EXTRACT_INVOICE: runExtraction,
+  EXTRACT_BOND: runExtraction,
   VERIFY_INVOICE: verifyInvoice,
+  VERIFY_BOND: verifyBond,
   REGISTER_INVOICE: registerInvoice,
   REGISTER_BOND: registerInvoice,
   // Shared invoice and bond workers: purchase settlement and scheduled-payment servicing.

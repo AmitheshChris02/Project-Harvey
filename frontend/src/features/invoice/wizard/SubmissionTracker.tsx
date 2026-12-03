@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { Badge, Button, Card, ErrorState, Input, Modal, Skeleton } from '../../../components/ui';
+import { Badge, Button, Card, ErrorState, Input, Modal, OrgCombobox, Skeleton } from '../../../components/ui';
+import { useAuth } from '../../../contexts/AuthContext';
 import { api } from '../../../services/api-client';
 import AssetLifecycle from './AssetLifecycle';
 
@@ -18,26 +19,31 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 const POLL_STATUSES = new Set(['UPLOADED', 'EXTRACTING', 'VERIFYING', 'REGISTRATION_PENDING']);
-const TERMINAL = new Set(['REGISTERED', 'REGISTRATION_REJECTED', 'EXTRACTION_FAILED']);
 
 export default function SubmissionTracker({ submissionId, onRegistered }: { submissionId: string; onRegistered?: () => void }) {
   const qc = useQueryClient();
+  const { user } = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
 
-  // Form state for editing draft fields
   const [draftFields, setDraftFields] = useState({
     invoiceNumber: 'INV-2026-0143',
     supplierName: 'SteelCo Pvt Ltd',
-    payerName: 'Tata Motors',
+    payerName: 'Tata Motors Ltd',
     invoiceDate: '2026-11-01',
     dueDate: '2026-12-01',
-    amountMinor: '7250000', // ₹72,50,000 — amounts are stored and entered as whole rupees
+    amountMinor: '7250000',
     currency: 'INR',
   });
 
-  // How long the submission has sat in its current processing state, to explain long waits.
+  const payerLookupQuery = useQuery({
+    queryKey: ['payer-lookup'],
+    queryFn: () => api.payerLookup(),
+    staleTime: 5 * 60 * 1000,
+  });
+  const payerOrgs = payerLookupQuery.data?.organizations ?? [];
+
   const [pendingSince, setPendingSince] = useState<{ status: string; at: number } | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
@@ -83,12 +89,21 @@ export default function SubmissionTracker({ submissionId, onRegistered }: { subm
     }
   };
 
+  const handleViewPdf = async (docId: string) => {
+    setError('');
+    try {
+      await api.openDocument(docId);
+    } catch (e: any) {
+      setError(e.message ?? 'Could not open PDF');
+    }
+  };
+
   const act = async (code: string) => {
     if (code === 'EDIT_DRAFT') {
       const existing = (sub.draftFields as any) || {};
       setDraftFields({
         invoiceNumber: existing.invoiceNumber || 'INV-2026-0143',
-        supplierName: existing.supplierName || 'SteelCo Pvt Ltd',
+        supplierName: user?.organization || existing.supplierName || 'SteelCo Pvt Ltd',
         payerName: existing.payerName || 'Tata Motors Ltd',
         invoiceDate: existing.invoiceDate || '2026-11-01',
         dueDate: existing.dueDate || '2026-12-01',
@@ -105,8 +120,7 @@ export default function SubmissionTracker({ submissionId, onRegistered }: { subm
       if (code === 'VERIFY') {
         await api.verifySubmission(submissionId, sub.revision);
       } else if (code === 'SIGN') {
-        // Demo signing: challenge then attest with demo=true
-        const ch = await api.challengeSubmission(submissionId, 'steelco-signing', sub.revision);
+        const ch = await api.challengeSubmission(submissionId, undefined, sub.revision);
         await api.attestSubmission(submissionId, ch.challengeId, ch.keyId, true);
       }
       qc.invalidateQueries({ queryKey: ['submission', submissionId] });
@@ -124,6 +138,11 @@ export default function SubmissionTracker({ submissionId, onRegistered }: { subm
           <div>
             <p className="text-xs text-slate-500 font-mono">{submissionId}</p>
             <p className="mt-1 text-sm font-semibold">{label}</p>
+            {sub.documents?.[0] && (
+              <p className="mt-1 text-xs text-slate-500">
+                Document: <span className="font-medium text-slate-700">{sub.documents[0].fileName}</span>
+              </p>
+            )}
           </div>
           <Badge tone={tone}>{sub.status.replaceAll('_', ' ')}</Badge>
         </div>
@@ -139,6 +158,11 @@ export default function SubmissionTracker({ submissionId, onRegistered }: { subm
         )}
 
         <div className="flex flex-wrap gap-3">
+          {sub.documents?.[0] && (
+            <Button variant="secondary" onClick={() => handleViewPdf(sub.documents[0].id)} disabled={busy}>
+              View PDF
+            </Button>
+          )}
           {sub.allowedActions?.map((a) => (
             <Button key={a.code} onClick={() => act(a.code)} disabled={busy}>
               {a.code === 'VERIFY' ? 'Verify claim'
@@ -179,15 +203,20 @@ export default function SubmissionTracker({ submissionId, onRegistered }: { subm
               value={draftFields.currency}
               disabled
             />
-            <Input
-              label="Supplier (Originator)"
-              value={draftFields.supplierName}
-              onChange={(e) => setDraftFields({ ...draftFields, supplierName: e.target.value })}
-            />
-            <Input
+            <div className="flex flex-col gap-1">
+              <label className="text-[11.5px] font-medium text-slate-500 select-none">
+                Supplier (Originator)
+              </label>
+              <div className="w-full rounded-xl border border-rule-strong bg-slate-50 px-3.5 py-2.5 text-sm text-slate-700">
+                {draftFields.supplierName || <span className="text-slate-400">—</span>}
+              </div>
+            </div>
+            <OrgCombobox
               label="Payer (Obligor)"
               value={draftFields.payerName}
-              onChange={(e) => setDraftFields({ ...draftFields, payerName: e.target.value })}
+              onChange={(name) => setDraftFields({ ...draftFields, payerName: name })}
+              options={payerOrgs}
+              placeholder="Search organisations…"
             />
             <Input
               label="Invoice Date (YYYY-MM-DD)"
@@ -224,9 +253,6 @@ export default function SubmissionTracker({ submissionId, onRegistered }: { subm
           </div>
         </div>
       </Modal>
-      {/* Keep showing the lifecycle once registered — including the distribution route once
-          chosen, Citi's valuation, and units sold — not just at the moment status is exactly
-          REGISTERED; it used to disappear the moment the submission progressed any further. */}
       {sub.assetId && <div className="mt-6"><AssetLifecycle assetId={sub.assetId} /></div>}
     </>
   );

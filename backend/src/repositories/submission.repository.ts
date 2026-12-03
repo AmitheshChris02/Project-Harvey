@@ -1,10 +1,12 @@
 import { Prisma } from '@prisma/client';
 import prisma from '../config/prisma';
+import { INVOICE_TYPE_CODE } from '../config/rail';
 
 const include = {
   versions: { select: { registeredAssetId: true }, orderBy: { version: 'desc' }, take: 1 },
   documents: {
-    select: { id: true, fileName: true, contentType: true, sizeBytes: true, sha256: true },
+    // Never select or include DocumentBlob.content here (D-23).
+    select: { id: true, kind: true, fileName: true, contentType: true, sizeBytes: true, sha256: true },
     orderBy: { createdAt: 'asc' },
   },
 } satisfies Prisma.AssetSubmissionInclude;
@@ -12,12 +14,21 @@ const include = {
 export type Submission = Prisma.AssetSubmissionGetPayload<{ include: typeof include }>;
 export type SubmissionScope = { channelId: string; originatorParticipantId: string };
 
-export async function findSubmission(scope: SubmissionScope, id: string, tx = prisma): Promise<Submission | null> {
-  return tx.assetSubmission.findFirst({ where: { ...scope, id, assetTypeCode: 'INVOICE' }, include });
+export async function findSubmission(
+  scope: SubmissionScope,
+  id: string,
+  tx: Prisma.TransactionClient | typeof prisma = prisma,
+  assetTypeCode: string = INVOICE_TYPE_CODE,
+): Promise<Submission | null> {
+  return tx.assetSubmission.findFirst({ where: { ...scope, id, assetTypeCode }, include });
 }
 
-export async function listSubmissions(scope: SubmissionScope, after?: string): Promise<Submission[]> {
-  const cursor = after ? await findSubmission(scope, after) : null;
+export async function listSubmissions(
+  scope: SubmissionScope,
+  after?: string,
+  assetTypeCode: string = INVOICE_TYPE_CODE,
+): Promise<Submission[]> {
+  const cursor = after ? await findSubmission(scope, after, prisma, assetTypeCode) : null;
   const criteria = cursor ? {
     OR: [
       { createdAt: { lt: cursor.createdAt } },
@@ -25,7 +36,7 @@ export async function listSubmissions(scope: SubmissionScope, after?: string): P
     ],
   } : {};
   return prisma.assetSubmission.findMany({
-    where: { ...scope, assetTypeCode: 'INVOICE', ...criteria },
+    where: { ...scope, assetTypeCode, ...criteria },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: 26,
     include,

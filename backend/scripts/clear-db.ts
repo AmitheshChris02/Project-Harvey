@@ -12,7 +12,7 @@ const TABLES = [
   'ScheduledPayment', 'PaymentReceipt', 'PaymentOperation',
   'PurchaseConsent', 'Holding', 'ValuationDecision', 'BondValuationTerms', 'ValuationRecord',
   'AssetAttestation', 'VerificationAttempt', 'SignedEvidence', 'SubmissionVersion',
-  'SubmissionDocument', 'AssetSubmission', 'MarketplaceOrder', 'MarketplaceListing',
+  'SubmissionDocument', 'DocumentBlob', 'AssetSubmission', 'MarketplaceOrder', 'MarketplaceListing',
   'AuditEvent', 'SettlementWorkflow', 'LedgerTransaction', 'BusinessTransactionEvent',
   'BusinessTransaction', 'Asset',
 ];

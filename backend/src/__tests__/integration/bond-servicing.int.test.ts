@@ -1,9 +1,13 @@
 // Rejected valuation, accepted semiannual bond, an intermediate coupon closing while principal is
 // outstanding, and final redemption, through the HTTP API, the workers, the payment simulator
 // and the emulator running the unmodified chaincode.
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import prisma from '../../config/prisma';
 import { BOND_TYPE_CODE } from '../../config/rail';
+import { computeSha256 } from '../../integrations/documents/postgres-store';
 import { getPaymentAdapter } from '../../integrations/payments/simulator.adapter';
+import { buildSampleBondPdf } from '../../lib/pdf/minimal-pdf';
 import {
   addMonths, bootstrap, citiValues, inDays, issueDate, login, registerAsset, runJobs, setClock, version, type Session,
 } from './rail-fixture';
@@ -25,14 +29,76 @@ afterAll(async () => { await setClock(null); await prisma.$disconnect(); });
 
 let issuance = 0;
 async function bond() {
-  const body = { issuanceReference: 'DEMO-BOND-' + ++issuance, documentHash: 'a'.repeat(64), currency: 'INR',
-    definitionVersion: 1, faceValueMinor: FACE, issueDate: issue, maturityDate: maturity };
-  expect((await steelco.post('/api/bonds/submissions', body)).status).toBe(403);
-  const submission = await chennai.post('/api/bonds/submissions', body);
-  expect(submission.status).toBe(202);
+  const ref = `DEMO-BOND-${++issuance}`;
+  const pdf = buildSampleBondPdf({
+    issuanceReference: ref,
+    issuerName: 'Chennai Municipal Corporation',
+    faceValueMinor: FACE,
+    issueDate: issue,
+    maturityDate: maturity,
+    description: `Chennai municipal water infrastructure series ${issuance}`,
+  });
+  const expectedSha = computeSha256(pdf);
+
+  expect((await steelco.upload('/api/bonds/submissions', pdf, `${ref}.pdf`)).status).toBe(403);
+  const uploaded = await chennai.upload('/api/bonds/submissions', pdf, `${ref}.pdf`);
+  expect(uploaded.status).toBe(202);
+  expect((await chennai.upload('/api/bonds/submissions', pdf, `${ref}.pdf`)).status).toBe(409);
+
+  await runJobs({ jobTypes: ['EXTRACT_BOND'] });
+  const extracted = await chennai.get(uploaded.body.statusUrl);
+  expect(extracted.body).toMatchObject({
+    status: 'READY_FOR_REVIEW',
+    draftFields: expect.objectContaining({ issuanceReference: ref, faceValueMinor: FACE, issueDate: issue, maturityDate: maturity }),
+  });
+  const docId = extracted.body.documents[0].id as string;
+  expect(extracted.body.documents[0].sha256).toBe(expectedSha);
+
+  // Scoped PDF read authorization (D-25): originator and Citi verification desk succeed; others get 403.
+  const originatorPdf = await chennai.get(`/api/documents/${docId}/content`).buffer(true).parse((res, cb) => {
+    const chunks: Buffer[] = [];
+    res.on('data', (c: Buffer) => chunks.push(c));
+    res.on('end', () => cb(null, Buffer.concat(chunks)));
+  });
+  expect(originatorPdf.status).toBe(200);
+  expect(originatorPdf.headers['content-type']).toContain('application/pdf');
+  expect(Buffer.isBuffer(originatorPdf.body) && originatorPdf.body.equals(pdf)).toBe(true);
+  expect((await steelco.get(`/api/documents/${docId}/content`)).status).toBe(403);
+  expect((await investor.get(`/api/documents/${docId}/content`)).status).toBe(403);
+
+  const verified = await chennai.post(`/api/bonds/submissions/${uploaded.body.submissionId}/verify`, {
+    expectedRevision: extracted.body.revision,
+  });
+  expect(verified.status).toBe(202);
+  await runJobs({ jobTypes: ['VERIFY_BOND'] });
+
+  const awaitingSig = await chennai.get(uploaded.body.statusUrl);
+  expect(awaitingSig.body.status).toBe('AWAITING_SIGNATURE');
+
+  const ch = await chennai.post(`/api/bonds/submissions/${uploaded.body.submissionId}/challenges`, {
+    expectedRevision: awaitingSig.body.revision,
+  });
+  expect(ch.status).toBe(201);
+  expect(ch.body.keyId).toBe('chennai-signing');
+
+  const attested = await chennai.post(`/api/bonds/submissions/${uploaded.body.submissionId}/attest`, {
+    challengeId: ch.body.challengeId,
+    keyId: ch.body.keyId,
+    demo: true,
+  });
+  expect(attested.status).toBe(202);
   await runJobs({ jobTypes: ['REGISTER_BOND'] });
-  const status = await chennai.get(submission.body.statusUrl);
-  expect(status.body).toMatchObject({ status: 'REGISTERED', assetId: submission.body.assetId });
+
+  const status = await chennai.get(uploaded.body.statusUrl);
+  expect(status.body).toMatchObject({ status: 'REGISTERED', assetId: attested.body.assetId });
+
+  const storedAsset = await prisma.asset.findUniqueOrThrow({ where: { assetId: status.body.assetId } });
+  expect(storedAsset.documentHash).toBe(expectedSha);
+  expect(existsSync(path.resolve(__dirname, '../../../.private-documents'))).toBe(false);
+
+  const citiPdf = await citiops.get(`/api/documents/${docId}/content`);
+  expect(citiPdf.status).toBe(200);
+
   return status.body.assetId as string;
 }
 
