@@ -6,6 +6,15 @@ export const PAYING_AGENT_ID = process.env.PAYING_AGENT_ID ?? CUSTODIAN_ID;
 export const CITI_COLLECTION_ACCOUNT = process.env.CITI_COLLECTION_ACCOUNT ?? 'citi-collections';
 export const channelId = () => process.env.DRUNIX_CHANNEL ?? 'harvey';
 
+export function bondDefinitionVersion(): number {
+  const raw = process.env.BOND_DEFINITION_VERSION ?? '1';
+  const version = Number(raw);
+  if (!/^[1-9][0-9]*$/.test(raw) || !Number.isSafeInteger(version)) {
+    throw new Error('BOND_DEFINITION_VERSION must be a positive integer');
+  }
+  return version;
+}
+
 /** Maps the public `assetType` filter (INVOICE or BOND) to the ledger type code. */
 export function assetTypeCode(filter: unknown): string | undefined {
   if (filter === 'INVOICE') return INVOICE_TYPE_CODE;

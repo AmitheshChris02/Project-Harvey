@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import prisma from '../src/config/prisma';
-import { bondDefinition } from '../src/config/rail';
+import { bondDefinition, bondDefinitionVersion } from '../src/config/rail';
 import { closeGateway, getGatewayConnection } from '../src/integrations/drunix/gateway';
 import { loadDemoSigner } from '../src/integrations/signing/demo-pem.adapter';
 import { encodeGoBytes } from '../src/lib/canonical/go-json';
@@ -21,7 +21,7 @@ async function main() {
   const ledger = await getGatewayConnection();
   const channelId = ledger.channelId;
   try {
-    const callers = await ledger.callerIds();
+    const version = bondDefinitionVersion();
     console.log('Connected to Drunix channel:', channelId);
 
     const submitOk = async (
@@ -47,6 +47,14 @@ async function main() {
       throw new Error(`${contract}:${fn} failed: ${JSON.stringify(outcome)}`);
     };
 
+    const bond = bondDefinition(version, 'demo-issuer');
+    if (process.argv.includes('--bond-definition-only')) {
+      await submitOk('GovernanceContract', 'ActivateDefinition', [bond]);
+      console.log('Activated bond definition version', version, 'on', channelId);
+      return;
+    }
+
+    const callers = await ledger.callerIds();
     await submitOk('GovernanceContract', 'BootstrapGovernance', [], ['ERR_ALREADY_BOOTSTRAPPED']);
 
     for (const p of PARTICIPANTS) {
@@ -105,7 +113,7 @@ async function main() {
         maxUnits: '100000',
       },
     }], ['ERR_DEFINITION_VERSION']);
-    await submitOk('GovernanceContract', 'ActivateDefinition', [bondDefinition(1, 'demo-issuer')], ['ERR_DEFINITION_VERSION']);
+    await submitOk('GovernanceContract', 'ActivateDefinition', [bond], ['ERR_DEFINITION_VERSION']);
 
     console.log('Drunix governance, participants, keys, and definitions are fully provisioned.');
   } finally {

@@ -172,6 +172,16 @@ npm run drunix:bootstrap
 
 Bootstrap admits the demo trading participants, configures separate Citi custody and valuation signers, activates the payment provider and registers the invoice and municipal bond definitions. Check that bootstrap reports success before placing an order.
 
+### Existing channel with the old municipal bond rules
+
+A fresh channel uses `BOND_DEFINITION_VERSION=1` in `backend/.env`. If version 1 on your channel already uses the older `ISSUANCE` and `AT_REGISTRATION` rules, set `BOND_DEFINITION_VERSION=2` in the environment used by the API, worker and bootstrap. From `backend`, run:
+
+```bash
+npm run drunix:activate-bond
+```
+
+After activation succeeds, restart Express and any separate worker. Submit and sign a new bond so its statement includes the activated version. This setting selects the municipal bond rules on the channel independently of the chaincode deployment sequence.
+
 ## 5. Start and verify the application
 
 Run from the repository root in separate terminals. Express starts the invoice workflow worker when it starts listening. For a dedicated worker process the command is `npm run worker` from `backend`.

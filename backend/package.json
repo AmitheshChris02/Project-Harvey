@@ -15,6 +15,7 @@
     "db:seed": "tsx prisma/seed.ts",
     "seed:demo": "tsx prisma/seed-demo.ts",
     "drunix:bootstrap": "tsx scripts/bootstrap-drunix.ts",
+    "drunix:activate-bond": "tsx scripts/bootstrap-drunix.ts --bond-definition-only",
     "generate:samples": "tsx scripts/generate-sample-pdfs.ts",
     "worker": "tsx watch src/workers/main.ts",
     "test:integration": "node --experimental-vm-modules node_modules/jest/bin/jest.js -c jest.integration.config.js --runInBand"

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import prisma from '../config/prisma';
-import { BOND_TYPE_CODE, INVOICE_TYPE_CODE } from '../config/rail';
+import { bondDefinitionVersion, BOND_TYPE_CODE, INVOICE_TYPE_CODE } from '../config/rail';
 import { publishSubmissionChange } from '../events/workflow-notifier';
 import { loadDemoSigner } from '../integrations/signing/demo-pem.adapter';
 import { attestFixture, lookupFixtureReference } from '../integrations/verification/fixture-verifier.adapter';
@@ -72,7 +72,7 @@ export async function queueVerification(
         id: versionId,
         submissionId: id,
         version: revision,
-        definitionVersion: 1,
+        definitionVersion: isBond ? bondDefinitionVersion() : 1,
         reviewedFields,
         // Always anchor the server-computed SHA-256 of the stored PDF (D-24).
         documentHash: row.documents[0].sha256,

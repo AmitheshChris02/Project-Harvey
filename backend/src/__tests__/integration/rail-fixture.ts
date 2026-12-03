@@ -5,7 +5,7 @@ import request from 'supertest';
 import app from '../../app';
 import { ROLE_PERMISSIONS } from '../../config/permissions';
 import prisma from '../../config/prisma';
-import { bondDefinition, BOND_TYPE_CODE } from '../../config/rail';
+import { bondDefinition, bondDefinitionVersion, BOND_TYPE_CODE } from '../../config/rail';
 import type { EmulatorLedgerAdapter } from '../../integrations/drunix/emulator.adapter';
 import { getGatewayConnection } from '../../integrations/drunix/gateway';
 import { getPaymentAdapter } from '../../integrations/payments/simulator.adapter';
@@ -75,7 +75,7 @@ export async function bootstrap() {
     workflow: { requirePayerAcknowledgement: true, custodianOrgId: 'citi', custodianKeyId: 'citi-custody', valuationKeyId: 'citi-valuation',
       unitSupplyRule: 'AT_FIRST_OFFERING', minUnits: '1', maxUnits: '100000' },
   }]);
-  await submit('governance', 'GovernanceContract', 'ActivateDefinition', [bondDefinition(1, 'demo-issuer')]);
+  await submit('governance', 'GovernanceContract', 'ActivateDefinition', [bondDefinition(bondDefinitionVersion(), 'demo-issuer')]);
 
   const passwordHash = await bcrypt.hash(PASSWORD, 4);
   for (const p of PARTIES) {
@@ -130,7 +130,7 @@ export async function registerAsset(input: { typeCode: 'INVOICE' | typeof BOND_T
   const assetId = `${input.typeCode === 'INVOICE' ? 'invoice' : 'bond'}-${versionId}`;
   const namespace = input.typeCode === 'INVOICE' ? 'GST_IRN' : 'SEBI_ISIN';
   const request = {
-    operationId: `register-${versionId}`, assetId, assetTypeCode: input.typeCode, definitionVersion: 1, submissionVersionId: versionId,
+    operationId: `register-${versionId}`, assetId, assetTypeCode: input.typeCode, definitionVersion: input.typeCode === BOND_TYPE_CODE ? bondDefinitionVersion() : 1, submissionVersionId: versionId,
     originatorOrgId: input.originator, counterpartyOrgId: input.counterparty ?? '', claimFingerprint: sha256Hex(`claim:${versionId}`),
     documentHash: sha256Hex(`doc:${versionId}`), attributesHash: sha256Hex(`attr:${versionId}`), faceValueMinor: input.faceValueMinor,
     currency: 'INR', issueDate: input.issueDate, maturityDate: input.maturityDate,
@@ -149,7 +149,7 @@ export async function registerAsset(input: { typeCode: 'INVOICE' | typeof BOND_T
   const outcome = await submit('relay', 'AssetContract', 'RegisterAsset', [signedRequest], { registrationProof: proof });
   const result = JSON.parse(outcome.payload.toString('utf8'));
   await prisma.asset.create({ data: {
-    assetId, assetTypeCode: input.typeCode, ledgerChannel: CHANNEL, definitionVersion: 1, originatorParticipantId: input.originator,
+    assetId, assetTypeCode: input.typeCode, ledgerChannel: CHANNEL, definitionVersion: request.definitionVersion, originatorParticipantId: input.originator,
     counterpartyParticipantId: input.counterparty ?? null, claimNamespace: namespace, verifiedReference, documentHash: request.documentHash,
     attributesHash: request.attributesHash, faceValueMinor: BigInt(input.faceValueMinor), currency: 'INR',
     issueDate: new Date(input.issueDate), maturityDate: new Date(input.maturityDate), ledgerState: result.state,
