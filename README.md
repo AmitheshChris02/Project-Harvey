@@ -1,6 +1,6 @@
 # Project Harvey — Trusted Asset & Settlement Rail
 
-**Demo link:** placeholder
+**Demo link:** https://www.youtube.com/watch?v=DYvgD1uR044
 
 ## About Project Harvey
 
