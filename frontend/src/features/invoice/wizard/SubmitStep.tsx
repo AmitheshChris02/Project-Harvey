@@ -1,0 +1,3 @@
+import { Button } from '../../../components/ui';
+import type { InvoiceFields } from '../../../types/invoice';
+export default function SubmitStep({ fields, onSubmit }: { fields: InvoiceFields; onSubmit: () => void }) { const complete = Object.values(fields).every(v => v !== '' && v !== 0); return <div className="space-y-4"><p className="text-sm text-slate-600">Review your extracted details before sending this invoice for platform validation.</p><Button disabled={!complete} onClick={onSubmit}>Submit for validation</Button>{!complete && <p className="text-xs text-amber-700">Complete all mandatory fields before submission.</p>}</div>; }

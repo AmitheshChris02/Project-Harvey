@@ -7,28 +7,28 @@ import type { AppRole } from '../types';
 
 const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET ?? 'dev-secret-change-me');
 const JWT_EXPIRY = '8h';
+const DEMO_STARTING_BALANCE_MINOR = 10_000_000n; // INR 1 crore.
 
-const ALL_ROLES: AppRole[] = [
-  'ORIGINATOR', 'OBLIGOR', 'BANK_FINANCIER', 'CITI_BUYER',
-  'MUNICIPAL_ISSUER', 'PUBLIC_INVESTOR', 'CITI_OPERATIONS',
-  'REGULATOR_OBSERVER', 'NETWORK_ADMIN', 'VERIFIER',
-];
+type AccountType = 'INDIVIDUAL' | 'ORGANIZATION';
+const accountRole = (accountType: AccountType): AppRole =>
+  accountType === 'INDIVIDUAL' ? 'PUBLIC_INVESTOR' : 'ORIGINATOR';
 
 // POST /api/auth/register
 export async function register(req: Request, res: Response, next: NextFunction) {
   try {
-    const { name, email, password, role, organizationName } = req.body as {
-      name: string; email: string; password: string; role: AppRole; organizationName: string;
+    const { name, email, password, accountType, organizationName } = req.body as {
+      name: string; email: string; password: string; accountType: AccountType; organizationName: string;
     };
 
-    if (!name || !email || !password || !role || !organizationName) {
-      res.status(400).json({ error: 'name, email, password, role and organizationName are required' });
+    if (!name || !email || !password || !accountType || !organizationName) {
+      res.status(400).json({ error: 'name, email, password, accountType and organizationName are required' });
       return;
     }
-    if (!ALL_ROLES.includes(role)) {
-      res.status(400).json({ error: `Invalid role. Must be one of: ${ALL_ROLES.join(', ')}` });
+    if (accountType !== 'INDIVIDUAL' && accountType !== 'ORGANIZATION') {
+      res.status(400).json({ error: 'accountType must be INDIVIDUAL or ORGANIZATION' });
       return;
     }
+    const role = accountRole(accountType);
 
     const existing = await prisma.user.findUnique({ where: { email } });
     if (existing) {
@@ -36,34 +36,55 @@ export async function register(req: Request, res: Response, next: NextFunction) 
       return;
     }
 
-    // Upsert organization
-    const mspId = ['CITI_BUYER', 'CITI_OPERATIONS'].includes(role) ? 'CitiMSP' : 'MarketParticipantMSP';
-    const org = await prisma.organization.upsert({
-      where: { name: organizationName },
-      update: {},
-      create: { name: organizationName, mspId },
-    });
-
-    // Upsert role record
-    const roleRecord = await prisma.role.upsert({
-      where: { name: role },
-      update: {},
-      create: { name: role },
-    });
-
+    const mspId = 'MarketParticipantMSP';
     const passwordHash = await bcrypt.hash(password, 12);
-    const user = await prisma.user.create({
-      data: {
-        name,
-        email,
-        passwordHash,
-        organizationId: org.id,
-        roleAssignments: { create: { roleId: roleRecord.id } },
-      },
+    const { org, user, demoBalance } = await prisma.$transaction(async (tx) => {
+      const org = await tx.organization.upsert({
+        where: { name: organizationName },
+        update: {},
+        create: { name: organizationName, mspId },
+      });
+
+      // Upsert role record
+      const roleRecord = await tx.role.upsert({
+        where: { name: role },
+        update: {},
+        create: { name: role },
+      });
+
+      const user = await tx.user.create({
+        data: {
+          name,
+          email,
+          passwordHash,
+          organizationId: org.id,
+          accountType,
+          roleAssignments: { create: { roleId: roleRecord.id } },
+        },
+      });
+
+      let demoBalance;
+      if (process.env.NODE_ENV !== 'production') {
+        const participants = await tx.ledgerParticipant.findMany({
+          where: { organizationId: org.id, channelId: process.env.DRUNIX_CHANNEL ?? 'harvey', admitted: true },
+          select: { participantId: true },
+          take: 2,
+        });
+        const participantId = participants.length === 1 ? participants[0].participantId : org.id;
+        const isIndividual = role === 'PUBLIC_INVESTOR' && participants.length === 0;
+        const accountOwner = isIndividual ? user.id : participantId;
+        const account = await tx.simulatorAccount.upsert({
+          where: { participantId_currency: { participantId: accountOwner, currency: 'INR' } },
+          create: { id: accountOwner + ':INR', participantId: accountOwner, currency: 'INR', balanceMinor: DEMO_STARTING_BALANCE_MINOR },
+          update: {},
+        });
+        demoBalance = { currency: account.currency, availableMinor: (account.balanceMinor - account.heldMinor).toString() };
+      }
+      return { org, user, demoBalance };
     });
 
-    const token = await buildToken(user.id, user.name, user.email, role, org.id, org.name, mspId);
-    res.status(201).json({ token, user: buildUserPayload(user.id, user.name, user.email, role, org.id, org.name, mspId) });
+    const token = await buildToken(user.id, user.name, user.email, role, org.id, org.name, org.mspId);
+    res.status(201).json({ token, user: buildUserPayload(user.id, user.name, user.email, role, org.id, org.name, org.mspId), demoBalance });
   } catch (e) { next(e); }
 }
 
@@ -89,11 +110,7 @@ export async function login(req: Request, res: Response, next: NextFunction) {
       return;
     }
 
-    const role = user.roleAssignments[0]?.role.name as AppRole;
-    if (!role) {
-      res.status(403).json({ error: 'No role assigned to this user' });
-      return;
-    }
+    const role = (user.roleAssignments[0]?.role.name as AppRole | undefined) ?? accountRole(user.accountType as AccountType);
 
     const token = await buildToken(user.id, user.name, user.email, role, user.organization.id, user.organization.name, user.organization.mspId);
     res.json({ token, user: buildUserPayload(user.id, user.name, user.email, role, user.organization.id, user.organization.name, user.organization.mspId) });

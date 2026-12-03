@@ -1,296 +1,381 @@
-import React, { useState } from "react";
-import { LayoutDashboard, Building2, ShieldCheck, Check, ArrowRight, Activity, Wallet, Lock, Sparkles } from "lucide-react";
+import React, { useRef } from "react";
+import { motion, useScroll, useTransform, type MotionValue } from "framer-motion";
+import {
+  ArrowRight,
+  Building2,
+  Check,
+  LayoutDashboard,
+  ShieldCheck,
+  Layers,
+  ListChecks,
+  Activity,
+  Users,
+  AlertTriangle,
+  Store,
+} from "lucide-react";
 
-export const WorkspacesShowcase: React.FC<{ onLaunchWorkspace?: (path: string) => void }> = ({ onLaunchWorkspace }) => {
-  const [activeTab, setActiveTab] = useState<"marketplace" | "operations" | "governance">("marketplace");
+const E: [number, number, number, number] = [0.16, 1, 0.3, 1];
+
+interface Workspace {
+  key: "marketplace" | "operations" | "governance";
+  path: string;
+  number: string;
+  kicker: string;
+  title: string;
+  lede: string;
+  features: string[];
+  cta: string;
+  url: string;
+  icon: React.ElementType;
+}
+
+const WORKSPACES: Workspace[] = [
+  {
+    key: "marketplace",
+    path: "/marketplace",
+    number: "01",
+    kicker: "Participant portal",
+    title: "Asset marketplace",
+    lede: "Where originators tokenise, payers acknowledge, and investors buy — one workspace, scoped by role.",
+    features: [
+      "Invoice tokenisation from a PDF, parsed and GST IRP-checked",
+      "Municipal bond issuance from a single form",
+      "Payer desk to acknowledge or dispute an invoice",
+      "Direct offers and public listings, priced per unit",
+      "Portfolio with holdings, payment schedules and payouts",
+    ],
+    cta: "Open the marketplace",
+    url: "harvey.app/marketplace",
+    icon: Store,
+  },
+  {
+    key: "operations",
+    path: "/operations",
+    number: "02",
+    kicker: "Citi custodian desk",
+    title: "Citi operations",
+    lede: "The regulated desk where Citibank verifies, values and settles every asset before it reaches a buyer.",
+    features: [
+      "Validation queue: document hash, payer acknowledgement, eligibility",
+      "Valuation: financing amount, unit price, min/max units, coupon terms",
+      "Approve or reject, with the decision written to the ledger",
+      "Atomic settlement of funds against ledger units",
+      "Collections at maturity, paid out pro-rata to holders",
+    ],
+    cta: "Launch the Citi desk",
+    url: "harvey.app/operations/validation",
+    icon: Building2,
+  },
+  {
+    key: "governance",
+    path: "/governance",
+    number: "03",
+    kicker: "Network & regulator view",
+    title: "Governance",
+    lede: "A read-only view of the whole rail for NPCI administrators and regulator observers.",
+    features: [
+      "Admitted participants and financial institutions on the channel",
+      "Ledger transactions by commit status, and anything stuck in flight",
+      "Failed settlements and rejected or disputed assets",
+      "Participants still waiting to be admitted",
+      "Audit trail of every state change",
+    ],
+    cta: "Enter the portal",
+    url: "harvey.app/governance",
+    icon: ShieldCheck,
+  },
+];
+
+const MarketplaceMock = () => (
+  <div className="wm-body">
+    <aside className="wm-side">
+      <span className="on">
+        <Store size={12} /> Market
+      </span>
+      <span>
+        <Layers size={12} /> My assets
+      </span>
+      <span>
+        <ListChecks size={12} /> To review
+      </span>
+      <span>
+        <Activity size={12} /> Portfolio
+      </span>
+    </aside>
+    <div className="wm-main">
+      <div className="wm-chips">
+        <span className="on">All</span>
+        <span>Invoices</span>
+        <span>Bonds</span>
+        <span>Verified</span>
+      </div>
+      {[
+        { id: "INV-2026-0143", t: "Automotive steel", s: "SteelCo → Tata Motors · 90 d", v: "₹70,000 / unit", b: "Verified", tone: "green" },
+        { id: "MUN-CHN-2041", t: "Water treatment", s: "Chennai Municipal Corp · 8.00%", v: "₹5,000 / unit", b: "62% placed", tone: "blue" },
+        { id: "INV-2026-0150", t: "Gearbox assemblies", s: "Precision Gears → Ashok Leyland · 60 d", v: "₹48,200 / unit", b: "Valuing", tone: "amber" },
+      ].map((r, i) => (
+        <motion.div
+          key={r.id}
+          className="wm-list-row"
+          initial={{ opacity: 0, x: 20 }}
+          whileInView={{ opacity: 1, x: 0 }}
+          viewport={{ once: true }}
+          transition={{ delay: 0.2 + i * 0.12, duration: 0.5, ease: E }}
+        >
+          <div>
+            <span className="wm-mono">{r.id}</span>
+            <b>{r.t}</b>
+            <small>{r.s}</small>
+          </div>
+          <div className="wm-right">
+            <b className="wm-mono-strong">{r.v}</b>
+            <span className={`wm-badge ${r.tone}`}>{r.b}</span>
+          </div>
+        </motion.div>
+      ))}
+    </div>
+  </div>
+);
+
+const OperationsMock = () => (
+  <div className="wm-body">
+    <aside className="wm-side">
+      <span>
+        <LayoutDashboard size={12} /> Desk
+      </span>
+      <span className="on">
+        <ListChecks size={12} /> Queue
+      </span>
+      <span>
+        <Activity size={12} /> Settle
+      </span>
+    </aside>
+    <div className="wm-main">
+      <div className="wm-table">
+        <div className="h">
+          <span>Asset</span>
+          <span>Stage</span>
+          <span>Face</span>
+        </div>
+        {[
+          ["INV-2026-0143", "Verify", "₹72.5L", "blue"],
+          ["MUN-CHN-2041", "Value", "₹500 Cr", "amber"],
+          ["INV-2026-0150", "Verify", "₹48.2L", "blue"],
+          ["INV-2026-0147", "Decision", "₹31.0L", "green"],
+        ].map(([id, st, face, tone], i) => (
+          <motion.div
+            key={id}
+            className={i === 0 ? "sel" : undefined}
+            initial={{ opacity: 0 }}
+            whileInView={{ opacity: 1 }}
+            viewport={{ once: true }}
+            transition={{ delay: 0.15 + i * 0.1 }}
+          >
+            <span className="wm-mono">{id}</span>
+            <span className={`wm-badge ${tone}`}>{st}</span>
+            <span className="wm-mono">{face}</span>
+          </motion.div>
+        ))}
+      </div>
+      <motion.div
+        className="wm-panel"
+        initial={{ opacity: 0, y: 14 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true }}
+        transition={{ delay: 0.6, duration: 0.5, ease: E }}
+      >
+        <span className="wm-label">Checks · INV-2026-0143</span>
+        {["Document hash", "Payer acknowledgement", "Eligibility"].map((c, i) => (
+          <span key={c} className="wm-check">
+            <motion.i
+              initial={{ scale: 0 }}
+              whileInView={{ scale: 1 }}
+              viewport={{ once: true }}
+              transition={{ delay: 0.9 + i * 0.25, type: "spring", stiffness: 400, damping: 18 }}
+            >
+              <Check size={9} strokeWidth={3} />
+            </motion.i>
+            {c}
+          </span>
+        ))}
+      </motion.div>
+    </div>
+  </div>
+);
+
+const BARS = [
+  { label: "Committed", v: 92 },
+  { label: "Pending", v: 6 },
+  { label: "Failed", v: 2 },
+];
+
+const GovernanceMock = () => (
+  <div className="wm-body">
+    <aside className="wm-side">
+      <span className="on">
+        <ShieldCheck size={12} /> Overview
+      </span>
+      <span>
+        <Users size={12} /> Participants
+      </span>
+      <span>
+        <AlertTriangle size={12} /> Exceptions
+      </span>
+    </aside>
+    <div className="wm-main">
+      <div className="wm-kpis">
+        <div>
+          <span>Admitted participants</span>
+          <b>12</b>
+        </div>
+        <div>
+          <span>Institutions</span>
+          <b>5</b>
+        </div>
+        <div>
+          <span>Stuck in flight</span>
+          <b>0</b>
+        </div>
+      </div>
+      <div className="wm-panel">
+        <span className="wm-label">Ledger transactions by commit status</span>
+        {BARS.map((b, i) => (
+          <div key={b.label} className="wm-bar">
+            <span>{b.label}</span>
+            <span className="track">
+              <motion.i
+                className={`b${i}`}
+                initial={{ width: 0 }}
+                whileInView={{ width: `${b.v}%` }}
+                viewport={{ once: true }}
+                transition={{ delay: 0.3 + i * 0.15, duration: 0.9, ease: E }}
+              />
+            </span>
+            <span className="wm-mono">{b.v}%</span>
+          </div>
+        ))}
+      </div>
+      <div className="wm-feed">
+        <span className="wm-mono">#4183 · INV-2026-0143 · REGISTERED</span>
+        <span className="wm-mono">#4182 · MUN-CHN-2041 · 20 units settled</span>
+      </div>
+    </div>
+  </div>
+);
+
+const MOCKS: Record<Workspace["key"], React.FC> = {
+  marketplace: MarketplaceMock,
+  operations: OperationsMock,
+  governance: GovernanceMock,
+};
+
+const WorkspaceCard: React.FC<{
+  ws: Workspace;
+  index: number;
+  total: number;
+  progress: MotionValue<number>;
+  onLaunch?: (path: string) => void;
+}> = ({ ws, index, total, progress, onLaunch }) => {
+  const slot = useRef<HTMLDivElement>(null);
+  const { scrollYProgress: enter } = useScroll({ target: slot, offset: ["start end", "start start"] });
+
+  // As later cards slide over this one, it recedes: shrinks and dims.
+  const targetScale = 1 - (total - 1 - index) * 0.045;
+  const scale = useTransform(progress, [index / total, 1], [1, targetScale]);
+  const dim = useTransform(progress, [index / total, (index + 1) / total], [0, index === total - 1 ? 0 : 0.35]);
+
+  const mockRotX = useTransform(enter, [0, 1], [28, 6]);
+  const mockRotY = useTransform(enter, [0, 1], [-22, -8]);
+  const mockY = useTransform(enter, [0, 1], [90, 0]);
+
+  const Mock = MOCKS[ws.key];
+  const Icon = ws.icon;
 
   return (
-    <div className="py-8">
-      <div className="text-center max-w-2xl mx-auto mb-10">
-        <span className="px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-blue-500/10 text-blue-400 border border-blue-500/30 inline-flex items-center gap-1.5 mb-3">
-          <Sparkles size={12} /> Architectural Cohesion
-        </span>
-        <h2 className="text-2xl md:text-4xl font-extrabold text-white tracking-tight">
-          One App. Three Unified Workspaces.
+    <div ref={slot} className="ws-slot" style={{ top: `calc(86px + ${index * 26}px)` }}>
+      <motion.article className="ws-card" data-tone={ws.key} style={{ scale }}>
+        <div className="ws-card-copy">
+          <div className="ws-card-top">
+            <span className="ws-card-n">{ws.number}</span>
+            <span className="ws-card-kicker">
+              <Icon size={13} /> {ws.kicker}
+            </span>
+          </div>
+          <h3>{ws.title}</h3>
+          <p>{ws.lede}</p>
+          <ul>
+            {ws.features.map((f, i) => (
+              <motion.li
+                key={f}
+                initial={{ opacity: 0, x: -14 }}
+                whileInView={{ opacity: 1, x: 0 }}
+                viewport={{ once: true, margin: "-40px" }}
+                transition={{ delay: 0.08 * i, duration: 0.45, ease: E }}
+              >
+                <Check size={12} /> {f}
+              </motion.li>
+            ))}
+          </ul>
+          {onLaunch && (
+            <button className="ws-card-cta" onClick={() => onLaunch(ws.path)}>
+              {ws.cta} <ArrowRight size={14} />
+            </button>
+          )}
+        </div>
+
+        <div className="ws-card-visual">
+          <motion.div
+            className="wm-window"
+            style={{ rotateX: mockRotX, rotateY: mockRotY, y: mockY, transformPerspective: 1400 }}
+          >
+            <div className="wm-chrome">
+              <i />
+              <i />
+              <i />
+              <span className="wm-url">{ws.url}</span>
+            </div>
+            <Mock />
+          </motion.div>
+        </div>
+        <motion.div className="ws-card-dim" style={{ opacity: dim }} aria-hidden="true" />
+      </motion.article>
+    </div>
+  );
+};
+
+export const WorkspacesShowcase: React.FC<{ onLaunchWorkspace?: (path: string) => void }> = ({
+  onLaunchWorkspace,
+}) => {
+  const stack = useRef<HTMLDivElement>(null);
+  const { scrollYProgress } = useScroll({ target: stack, offset: ["start start", "end end"] });
+
+  return (
+    <div>
+      <div className="ws-intro">
+        <span className="kicker">One app</span>
+        <h2>
+          Three workspaces,
+          <br />
+          one record.
         </h2>
-        <p className="text-xs md:text-sm text-slate-400 mt-2">
-          Hiding buttons is not security. Our backend RBAC enforces cryptographically signed organization boundaries across three specialized views.
+        <p>
+          Hiding buttons is not security. Signed organisation boundaries are enforced by the backend across three
+          specialised views of the same ledger.
         </p>
       </div>
 
-      {/* Tabs */}
-      <div className="flex justify-center mb-8">
-        <div className="flex p-1.5 bg-slate-900/90 border border-white/10 rounded-2xl max-w-lg w-full">
-          <button
-            onClick={() => setActiveTab("marketplace")}
-            className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-bold transition-all ${
-              activeTab === "marketplace"
-                ? "bg-teal-600 text-white shadow-[0_0_20px_rgba(20,184,166,0.3)]"
-                : "text-slate-300 hover:text-white"
-            }`}
-          >
-            <LayoutDashboard size={14} /> Asset Marketplace
-          </button>
-          <button
-            onClick={() => setActiveTab("operations")}
-            className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-bold transition-all ${
-              activeTab === "operations"
-                ? "bg-amber-600 text-white shadow-[0_0_20px_rgba(245,158,11,0.3)]"
-                : "text-slate-300 hover:text-white"
-            }`}
-          >
-            <Building2 size={14} /> Citi Operations
-          </button>
-          <button
-            onClick={() => setActiveTab("governance")}
-            className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-bold transition-all ${
-              activeTab === "governance"
-                ? "bg-purple-600 text-white shadow-[0_0_20px_rgba(168,85,247,0.3)]"
-                : "text-slate-300 hover:text-white"
-            }`}
-          >
-            <ShieldCheck size={14} /> Governance & Oversight
-          </button>
-        </div>
-      </div>
-
-      {/* Workspace Display Card */}
-      <div className="rounded-2xl bg-gradient-to-b from-slate-900/80 to-[#09101d] border border-white/10 p-6 md:p-8 shadow-2xl">
-        {activeTab === "marketplace" && (
-          <div className="grid lg:grid-cols-12 gap-8 items-center">
-            <div className="lg:col-span-5 space-y-4">
-              <span className="px-2.5 py-1 rounded-full text-[10px] font-mono uppercase tracking-wider bg-teal-500/10 text-teal-400 border border-teal-500/30">
-                Workspace 01 · Participant Portal
-              </span>
-              <h3 className="text-2xl font-bold text-white">Asset Marketplace</h3>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                The common participant workspace for discovering, originating, verifying, discounting, and trading verified asset claims.
-              </p>
-
-              <div className="space-y-2 pt-2">
-                {[
-                  "MSME 3-step invoice origination with document SHA-256 evidence anchoring",
-                  "Direct obligor delivery attestation & dispute resolution desks",
-                  "Municipal green bond issuance & fractional unit distribution",
-                  "Secondary P2P marketplace for liquid exit with instant DvP",
-                  "Real-time investor portfolio tracker with coupon maturity calendar",
-                ].map((feat, i) => (
-                  <div key={i} className="flex items-start gap-2 text-xs text-slate-300">
-                    <Check size={14} className="text-teal-400 flex-shrink-0 mt-0.5" />
-                    <span>{feat}</span>
-                  </div>
-                ))}
-              </div>
-
-              {onLaunchWorkspace && (
-                <div className="pt-3">
-                  <button
-                    onClick={() => onLaunchWorkspace("/marketplace")}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold bg-teal-600 text-white hover:bg-teal-500 transition shadow"
-                  >
-                    Open Asset Marketplace <ArrowRight size={13} />
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Interactive Mock Interface Preview */}
-            <div className="lg:col-span-7 rounded-xl bg-[#070d18] border border-white/10 p-5 shadow-inner space-y-3 font-sans">
-              <div className="flex items-center justify-between pb-3 border-b border-white/10 text-xs">
-                <span className="font-semibold text-white">Explore Verified Assets</span>
-                <span className="text-[10px] font-mono text-teal-400">Live Query: status=VERIFIED</span>
-              </div>
-
-              {/* Sample Mock Table Rows */}
-              <div className="space-y-2">
-                <div className="p-3 rounded-lg bg-slate-900/60 border border-white/5 flex items-center justify-between text-xs">
-                  <div>
-                    <div className="font-bold text-white">INV-2026-0143 · Automotive Steel</div>
-                    <div className="text-[10px] text-slate-400">SteelCo &rarr; Tata Motors | 90 Days</div>
-                  </div>
-                  <div className="text-right">
-                    <div className="font-bold text-white">₹72,50,000</div>
-                    <span className="text-[9px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                      VERIFIED & FREE
-                    </span>
-                  </div>
-                </div>
-
-                <div className="p-3 rounded-lg bg-slate-900/60 border border-white/5 flex items-center justify-between text-xs">
-                  <div>
-                    <div className="font-bold text-white">MUN-CHN-2041 · Chennai Water Treatment</div>
-                    <div className="text-[10px] text-slate-400">Municipal Corporation | 8.00% Semi-Annual</div>
-                  </div>
-                  <div className="text-right">
-                    <div className="font-bold text-white">₹5,000 / unit</div>
-                    <span className="text-[9px] px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30">
-                      62% DISTRIBUTED
-                    </span>
-                  </div>
-                </div>
-
-                <div className="p-3 rounded-lg bg-slate-900/60 border border-white/5 flex items-center justify-between text-xs">
-                  <div>
-                    <div className="font-bold text-white">INV-2026-0150 · Heavy Engineering Gearbox</div>
-                    <div className="text-[10px] text-slate-400">Precision Gears &rarr; Ashok Leyland | 60 Days</div>
-                  </div>
-                  <div className="text-right">
-                    <div className="font-bold text-white">₹48,20,000</div>
-                    <span className="text-[9px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                      OFFER PENDING
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="pt-2 text-[10px] text-slate-500 flex justify-between">
-                <span>Backed by Prisma Repository transactions</span>
-                <span>Idempotency-Key enabled</span>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {activeTab === "operations" && (
-          <div className="grid lg:grid-cols-12 gap-8 items-center">
-            <div className="lg:col-span-5 space-y-4">
-              <span className="px-2.5 py-1 rounded-full text-[10px] font-mono uppercase tracking-wider bg-amber-500/10 text-amber-400 border border-amber-500/30">
-                Workspace 02 · Regulated Banking Core
-              </span>
-              <h3 className="text-2xl font-bold text-white">Citi Banking Operations</h3>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                Dedicated institutional operations suite empowering Citibank as the regulated settlement agent, custodian, and asset servicer.
-              </p>
-
-              <div className="space-y-2 pt-2">
-                {[
-                  "Regulated DvP liquidity holds and atomic swap orchestrations",
-                  "Institutional custody ledger with client segregated balances",
-                  "Automated coupon distributions & maturity redemption routing",
-                  "Collateral agency engine: multi-party lien registration and encumbrance locks",
-                  "End-of-day bank reconciliation against Drunix block state",
-                ].map((feat, i) => (
-                  <div key={i} className="flex items-start gap-2 text-xs text-slate-300">
-                    <Check size={14} className="text-amber-400 flex-shrink-0 mt-0.5" />
-                    <span>{feat}</span>
-                  </div>
-                ))}
-              </div>
-
-              {onLaunchWorkspace && (
-                <div className="pt-3">
-                  <button
-                    onClick={() => onLaunchWorkspace("/operations")}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold bg-amber-600 text-white hover:bg-amber-500 transition shadow"
-                  >
-                    Launch Citi Desk <ArrowRight size={13} />
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Mock Banking Operations Visual */}
-            <div className="lg:col-span-7 rounded-xl bg-[#070d18] border border-white/10 p-5 shadow-inner space-y-3 font-sans">
-              <div className="flex items-center justify-between pb-3 border-b border-white/10 text-xs">
-                <span className="font-semibold text-white">Citi DvP Settlement Queue</span>
-                <span className="text-[10px] font-mono text-amber-400">Node: CITI-MUMBAI-01</span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div className="p-3 rounded-lg bg-slate-900/60 border border-white/5">
-                  <span className="text-[10px] text-slate-400">Escrow Hold Balance</span>
-                  <div className="text-lg font-bold text-white mt-1">₹70,00,000</div>
-                  <span className="text-[10px] text-emerald-400">Locked for INV-2026-0143</span>
-                </div>
-                <div className="p-3 rounded-lg bg-slate-900/60 border border-white/5">
-                  <span className="text-[10px] text-slate-400">Custodial Assets Held</span>
-                  <div className="text-lg font-bold text-white mt-1">₹62.5 Crore</div>
-                  <span className="text-[10px] text-blue-400">Municipal Units + Receivables</span>
-                </div>
-              </div>
-
-              <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-xs">
-                <div className="font-semibold text-amber-300 mb-1">Coupon Servicing Schedule</div>
-                <div className="text-[11px] text-slate-300">
-                  Chennai Municipal ₹500 Cr bond: ₹20,00,000 coupon pool auto-routed across 1,248 retail investor wallets.
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {activeTab === "governance" && (
-          <div className="grid lg:grid-cols-12 gap-8 items-center">
-            <div className="lg:col-span-5 space-y-4">
-              <span className="px-2.5 py-1 rounded-full text-[10px] font-mono uppercase tracking-wider bg-purple-500/10 text-purple-400 border border-purple-500/30">
-                Workspace 03 · Network & Regulator Portal
-              </span>
-              <h3 className="text-2xl font-bold text-white">Governance & Regulatory Oversight</h3>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                Real-time transparency portal for NPCI infrastructure administrators and regulatory observers (RBI, SEBI, IFSCA).
-              </p>
-
-              <div className="space-y-2 pt-2">
-                {[
-                  "Real-time NPCI Drunix node topology & Raft orderer health monitoring",
-                  "Membership Service Provider (MSP) and certificate lifecycle oversight",
-                  "Immutable cryptographic block explorer with zero private data leakage",
-                  "Live compliance audit trail with tamper-detection alerts",
-                  "SEBI & RBI observer dashboards with one-click export for regulatory filings",
-                ].map((feat, i) => (
-                  <div key={i} className="flex items-start gap-2 text-xs text-slate-300">
-                    <Check size={14} className="text-purple-400 flex-shrink-0 mt-0.5" />
-                    <span>{feat}</span>
-                  </div>
-                ))}
-              </div>
-
-              {onLaunchWorkspace && (
-                <div className="pt-3">
-                  <button
-                    onClick={() => onLaunchWorkspace("/governance")}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold bg-purple-600 text-white hover:bg-purple-500 transition shadow"
-                  >
-                    Enter Governance Portal <ArrowRight size={13} />
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Mock Governance & Topology Visual */}
-            <div className="lg:col-span-7 rounded-xl bg-[#070d18] border border-white/10 p-5 shadow-inner space-y-3 font-sans">
-              <div className="flex items-center justify-between pb-3 border-b border-white/10 text-xs">
-                <span className="font-semibold text-white">Drunix Network Health</span>
-                <span className="text-[10px] font-mono text-emerald-400">All 4 Peers Endorsing ✓</span>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2 text-xs">
-                <div className="p-2.5 rounded-lg bg-slate-900/60 border border-white/5 text-center">
-                  <span className="text-[10px] text-slate-400">Current Block</span>
-                  <div className="text-base font-bold text-purple-300 font-mono mt-0.5">#4,183</div>
-                </div>
-                <div className="p-2.5 rounded-lg bg-slate-900/60 border border-white/5 text-center">
-                  <span className="text-[10px] text-slate-400">Total Txns</span>
-                  <div className="text-base font-bold text-white font-mono mt-0.5">14,290</div>
-                </div>
-                <div className="p-2.5 rounded-lg bg-slate-900/60 border border-white/5 text-center">
-                  <span className="text-[10px] text-slate-400">Avg Commit</span>
-                  <div className="text-base font-bold text-emerald-400 font-mono mt-0.5">740 ms</div>
-                </div>
-              </div>
-
-              <div className="p-3 rounded-lg bg-slate-900/80 border border-white/10 text-xs font-mono space-y-1">
-                <div className="text-[10px] text-slate-400 uppercase">Recent Committed Block Events:</div>
-                <div className="text-[11px] text-slate-300">
-                  Block #4183 &bull; Tx 0x7d4c... &bull; Asset: INV-2026-0143 &bull; State: FINANCED
-                </div>
-                <div className="text-[11px] text-slate-300">
-                  Block #4182 &bull; Tx 0x3a82... &bull; Asset: MUN-CHN-2041 &bull; Buy: 20 units
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
+      <div ref={stack} className="ws-stack">
+        {WORKSPACES.map((ws, i) => (
+          <WorkspaceCard
+            key={ws.key}
+            ws={ws}
+            index={i}
+            total={WORKSPACES.length}
+            progress={scrollYProgress}
+            onLaunch={onLaunchWorkspace}
+          />
+        ))}
+        <div className="ws-stack-hold" aria-hidden="true" />
       </div>
     </div>
   );

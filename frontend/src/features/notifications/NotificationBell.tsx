@@ -1,0 +1,3 @@
+import { Bell } from 'lucide-react';
+export const formatBadge = (count: number) => count > 99 ? '99+' : String(count);
+export default function NotificationBell({ unread = 0, onClick }: { unread?: number; onClick?: () => void }) { return <button type="button" className="relative rounded-md p-2 text-slate-600 focus-visible:ring-2 focus-visible:ring-teal-600" aria-label={`Notifications, ${unread} unread`} onClick={onClick}><Bell size={19} aria-hidden="true" />{unread > 0 && <span className="absolute -right-1 -top-1 rounded-full bg-red-600 px-1 text-[10px] font-bold text-white">{formatBadge(unread)}</span>}</button>; }

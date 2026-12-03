@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "concurrently --names \"BACKEND,FRONTEND,PRISMA,BROWSER\" --prefix-colors \"cyan,magenta,yellow,green\" \"npm run dev --prefix backend\" \"npm run dev --prefix frontend\" \"npm run db:studio --prefix backend\" \"node scripts/open-browser.js\""
+    "dev": "concurrently --names \"BACKEND,WORKER,FRONTEND,PRISMA,BROWSER\" --prefix-colors \"cyan,blue,magenta,yellow,green\" \"npm run dev --prefix backend\" \"npm run worker --prefix backend\" \"npm run dev --prefix frontend\" \"npm run db:studio --prefix backend\" \"node scripts/open-browser.js\""
   },
   "devDependencies": {
     "concurrently": "^9.1.0"

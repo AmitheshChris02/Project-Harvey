@@ -1,170 +1,192 @@
-import React, { useState, useEffect } from "react";
-import { ShieldCheck, FileText, Landmark, ArrowRight, Lock, CheckCircle2, Zap } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { Check, FileText, Landmark, Lock } from "lucide-react";
+import { Badge } from "../ui";
 
-export const Hero3DStage: React.FC<{ onExploreAsset?: (id: string) => void }> = ({ onExploreAsset }) => {
-  const [assetType, setAssetType] = useState<"invoice" | "bond">("invoice");
-  const [tilt, setTilt] = useState({ rx: 0, ry: 0 });
-  const [isHovered, setIsHovered] = useState(false);
+type Kind = "invoice" | "bond";
 
-  // Subtle mouse tilt effect
-  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const centerX = rect.width / 2;
-    const centerY = rect.height / 2;
-    const rx = ((y - centerY) / centerY) * -8;
-    const ry = ((x - centerX) / centerX) * 10;
-    setTilt({ rx, ry });
-  };
+const DATA: Record<
+  Kind,
+  {
+    serial: string;
+    title: string;
+    badge: string;
+    stamp: string;
+    eyebrow: string;
+    amount: string;
+    terms: string;
+    rows: [string, string][];
+    hash: string;
+    chips: [string, string, string];
+  }
+> = {
+  invoice: {
+    serial: "INV-2026-0143",
+    title: "Verified trade receivable",
+    badge: "Verified",
+    stamp: "VERIFIED",
+    eyebrow: "Face value",
+    amount: "₹72,50,000",
+    terms: "Payable in 90 days",
+    rows: [
+      ["Supplier", "SteelCo Pvt Ltd"],
+      ["Obligor", "Tata Motors Ltd"],
+      ["Encumbrance", "None recorded"],
+    ],
+    hash: "0x7d4c…9f3a",
+    chips: ["Payer acknowledged", "Discount 3.45% · 90 days", "Atomic DvP · 780 ms"],
+  },
+  bond: {
+    serial: "MUN-CHN-2041",
+    title: "Municipal debt security",
+    badge: "Listed",
+    stamp: "LISTED",
+    eyebrow: "Issue size",
+    amount: "₹500 crore",
+    terms: "8.00% p.a., semi-annual coupon",
+    rows: [
+      ["Issuer", "Chennai Municipal Corp"],
+      ["Retail unit", "₹5,000 per unit"],
+      ["Encumbrance", "None recorded"],
+    ],
+    hash: "0x3a82…d10f",
+    chips: ["Custodian verified", "Coupon 8.00% · semi-annual", "1,00,000 retail units"],
+  },
+};
 
-  const handleMouseLeave = () => {
-    setIsHovered(false);
-    setTilt({ rx: 0, ry: 0 });
-  };
+const AUTO_FLIP_MS = 5200;
 
-  useEffect(() => {
-    if (isHovered) return;
-    const interval = setInterval(() => {
-      const t = Date.now() / 2400;
-      setTilt({
-        rx: Math.sin(t) * 3,
-        ry: Math.cos(t) * 4,
-      });
-    }, 50);
-    return () => clearInterval(interval);
-  }, [isHovered]);
-
+const Side: React.FC<{ kind: Kind; active: boolean; onExplore?: (id: string) => void }> = ({
+  kind,
+  active,
+  onExplore,
+}) => {
+  const d = DATA[kind];
   return (
-    <div className="relative w-full max-w-lg mx-auto py-2 select-none">
-      {/* Sleek Segmented Switcher */}
-      <div className="flex items-center justify-center p-1 bg-slate-900/90 backdrop-blur-md rounded-xl border border-white/10 max-w-xs mx-auto mb-4 shadow-xl">
-        <button
-          onClick={() => setAssetType("invoice")}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-            assetType === "invoice"
-              ? "bg-teal-600 text-white font-bold shadow-md shadow-teal-500/20"
-              : "text-slate-300 hover:text-white"
-          }`}
-        >
-          <FileText size={13} /> MSME Invoice
-        </button>
-        <button
-          onClick={() => setAssetType("bond")}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-            assetType === "bond"
-              ? "bg-blue-600 text-white font-bold shadow-md shadow-blue-500/20"
-              : "text-slate-300 hover:text-white"
-          }`}
-        >
-          <Landmark size={13} /> Municipal Bond
-        </button>
+    <div className={`instrument inst-side${kind === "bond" ? " back" : ""}${active ? "" : " inactive"}`} aria-hidden={!active}>
+      <div className="instrument-head">
+        <div>
+          <div className="instrument-serial">{d.serial}</div>
+          <div className="instrument-title">{d.title}</div>
+        </div>
+        <Badge tone="green">{d.badge}</Badge>
       </div>
 
-      {/* 3D Glassmorphic Showcase Card */}
-      <div
-        onMouseMove={handleMouseMove}
-        onMouseEnter={() => setIsHovered(true)}
-        onMouseLeave={handleMouseLeave}
-        style={{
-          transform: `perspective(1000px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
-          transition: isHovered ? "transform 0.08s ease-out" : "transform 0.4s ease-out",
-        }}
-        className="relative rounded-2xl p-[1px] bg-gradient-to-b from-white/20 via-white/5 to-teal-500/20 shadow-[0_20px_50px_rgba(0,0,0,0.6)]"
+      <div className="instrument-face">
+        <div className="eyebrow">{d.eyebrow}</div>
+        <div className="amount">{d.amount}</div>
+        <div className="terms">{d.terms}</div>
+      </div>
+
+      <dl className="instrument-rows">
+        {d.rows.map(([k, v]) => (
+          <div className="instrument-row" key={k}>
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <div className="instrument-foot">
+        <span className="flex items-center gap-1.5">
+          <Lock size={11} /> NPCI Drunix
+        </span>
+        <span className="flex items-center gap-3">
+          <span>{d.hash}</span>
+          {onExplore && (
+            <button
+              className="text-passbook hover:underline underline-offset-2"
+              tabIndex={active ? 0 : -1}
+              onClick={() => onExplore(d.serial)}
+            >
+              View record
+            </button>
+          )}
+        </span>
+      </div>
+
+      <motion.div
+        className="inst-stamp"
+        initial={{ scale: 2.4, opacity: 0, rotate: -34 }}
+        animate={active ? { scale: 1, opacity: 1, rotate: -12 } : { scale: 2.4, opacity: 0, rotate: -34 }}
+        transition={active ? { delay: 0.75, type: "spring", stiffness: 520, damping: 20 } : { duration: 0 }}
+        aria-hidden="true"
       >
-        <div className="relative rounded-2xl bg-[#0a1120]/95 backdrop-blur-2xl border border-white/10 p-6 overflow-hidden">
-          {/* Subtle Corner Glow */}
-          <div
-            className={`absolute -top-16 -right-16 w-44 h-44 rounded-full blur-3xl pointer-events-none transition-colors duration-500 ${
-              assetType === "invoice" ? "bg-teal-500/20" : "bg-blue-500/20"
-            }`}
-          />
+        <b>{d.stamp}</b>
+        <small>NPCI · DRUNIX</small>
+      </motion.div>
+    </div>
+  );
+};
 
-          {/* Top Identifier Row */}
-          <div className="flex items-center justify-between pb-4 border-b border-white/10">
-            <div className="flex items-center gap-2">
-              <div
-                className={`w-7 h-7 rounded-lg flex items-center justify-center text-white ${
-                  assetType === "invoice" ? "bg-teal-500/20 text-teal-400" : "bg-blue-500/20 text-blue-400"
-                }`}
-              >
-                {assetType === "invoice" ? <FileText size={15} /> : <Landmark size={15} />}
-              </div>
-              <span className="text-xs font-mono font-semibold text-slate-300">
-                {assetType === "invoice" ? "INV-2026-0143" : "MUN-CHN-2041"}
-              </span>
-            </div>
+/**
+ * The specimen instrument as a two-sided 3D card: invoice on the front, bond
+ * on the back. It flips on its own until the visitor picks one.
+ */
+export const Hero3DStage: React.FC<{ onExploreAsset?: (id: string) => void }> = ({ onExploreAsset }) => {
+  const [kind, setKind] = useState<Kind>("invoice");
+  const [auto, setAuto] = useState(true);
+  const isInvoice = kind === "invoice";
 
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold tracking-wide uppercase bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              Verified & Lien-Free
-            </span>
-          </div>
+  useEffect(() => {
+    if (!auto || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const id = window.setInterval(() => setKind((k) => (k === "invoice" ? "bond" : "invoice")), AUTO_FLIP_MS);
+    return () => window.clearInterval(id);
+  }, [auto]);
 
-          {/* Main Face Value */}
-          <div className="py-5">
-            <span className="text-[11px] font-medium text-slate-200 uppercase tracking-wider block">
-              {assetType === "invoice" ? "Face Value (Verified Receivable)" : "Total Issue Size (Debt Security)"}
-            </span>
-            <div className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight mt-1 flex items-baseline gap-2">
-              <span>{assetType === "invoice" ? "₹72,50,000" : "₹500 Crore"}</span>
-              <span className="text-xs font-semibold text-teal-400 font-mono">
-                {assetType === "invoice" ? "Net 90d" : "8.00% p.a."}
-              </span>
-            </div>
-          </div>
+  const choose = (k: Kind) => {
+    setAuto(false);
+    setKind(k);
+  };
 
-          {/* Clean Counterparties Grid */}
-          <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-white/[0.04] border border-white/10 mb-4 text-xs">
-            <div>
-              <span className="text-[10px] text-slate-200 uppercase font-medium">
-                {assetType === "invoice" ? "Supplier / MSME" : "Municipal Issuer"}
-              </span>
-              <div className="font-semibold text-white mt-0.5 truncate">
-                {assetType === "invoice" ? "SteelCo Pvt Ltd" : "Chennai Municipal Corp"}
-              </div>
-            </div>
-            <div>
-              <span className="text-[10px] text-slate-200 uppercase font-medium">
-                {assetType === "invoice" ? "Corporate Obligor" : "Retail Unit Face"}
-              </span>
-              <div className="font-semibold text-white mt-0.5 truncate">
-                {assetType === "invoice" ? "Tata Motors Ltd" : "₹5,000 / unit"}
-              </div>
-            </div>
-          </div>
+  const chips = DATA[kind].chips;
 
-          {/* Minimal DvP Guarantee Strip */}
-          <div className="p-3 rounded-xl bg-gradient-to-r from-teal-950/40 to-slate-900/60 border border-teal-500/20 flex items-center justify-between text-xs mb-4">
-            <div className="flex items-center gap-2">
-              <Zap size={14} className="text-teal-400" />
-              <div>
-                <div className="font-semibold text-white text-[11px]">Citibank DvP Rail Ready</div>
-                <div className="text-[10px] text-slate-200">Atomic cash & digital title exchange</div>
-              </div>
-            </div>
-            <span className="text-[10px] font-mono font-bold text-teal-300 bg-teal-500/10 px-2 py-0.5 rounded border border-teal-500/20">
-              &lt;850ms
-            </span>
-          </div>
-
-          {/* Action Footer */}
-          <div className="pt-2 flex items-center justify-between">
-            <span className="text-[11px] text-slate-200 flex items-center gap-1.5 font-mono">
-              <Lock size={12} className="text-teal-400" />
-              NPCI Drunix Consensus
-            </span>
-
-            {onExploreAsset && (
-              <button
-                onClick={() => onExploreAsset(assetType === "invoice" ? "INV-2026-0143" : "MUN-CHN-2041")}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/10 text-white hover:bg-white/20 transition"
-              >
-                View Asset Details <ArrowRight size={13} />
-              </button>
-            )}
-          </div>
+  return (
+    <div className="inst-root w-full max-w-[470px] mx-auto">
+      <div className="flex justify-center mb-3">
+        <div className="seg" role="group" aria-label="Instrument type">
+          <button aria-pressed={isInvoice} onClick={() => choose("invoice")}>
+            <FileText size={12} /> MSME invoice
+          </button>
+          <button aria-pressed={!isInvoice} onClick={() => choose("bond")}>
+            <Landmark size={12} /> Municipal bond
+          </button>
         </div>
+      </div>
+
+      <div className="inst-stage">
+        <span className="inst-ghost g2" aria-hidden="true" />
+        <span className="inst-ghost g1" aria-hidden="true" />
+
+        <motion.div
+          className="inst-flip"
+          initial={false}
+          animate={{ rotateY: isInvoice ? 0 : 180 }}
+          transition={{ type: "spring", stiffness: 55, damping: 13, mass: 1 }}
+        >
+          <Side kind="invoice" active={isInvoice} onExplore={onExploreAsset} />
+          <Side kind="bond" active={!isInvoice} onExplore={onExploreAsset} />
+        </motion.div>
+
+        {chips.map((c, i) => (
+          <span key={i} className={`inst-chip c${i}`} aria-hidden="true">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span
+                key={c}
+                className="inst-chip-inner"
+                initial={{ opacity: 0, y: 10, scale: 0.9 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -8, scale: 0.95 }}
+                transition={{ delay: 0.35 + i * 0.12, duration: 0.35 }}
+              >
+                <i>
+                  <Check size={10} strokeWidth={3} />
+                </i>
+                {c}
+              </motion.span>
+            </AnimatePresence>
+          </span>
+        ))}
       </div>
     </div>
   );
