@@ -8,7 +8,6 @@ import { PhoneFlow } from "./flow/PhoneFlow";
 import { Reveal, RevealGroup, RevealItem } from "./Reveal";
 import { TiltCard } from "./TiltCard";
 import { ScrollRevealText } from "./ScrollRevealText";
-import { CountUp } from "./CountUp";
 import { LedgerMarquee } from "./LedgerMarquee";
 import { LegalPillars } from "./LegalPillars";
 import { KineticHeadline } from "./KineticHeadline";
@@ -188,29 +187,19 @@ export const LandingPage: React.FC = () => {
         <LedgerMarquee />
       </section>
 
-      <section className="stat-bar" aria-label="Targets">
+      <section className="stat-bar" aria-label="Protocol guarantees">
         <RevealGroup className="stat-grid" stagger={0.06}>
           <RevealItem className="stat">
-            <b>
-              <CountUp to={100000} prefix="₹" suffix=" Cr" />
-            </b>
-            <span>MSME liquidity target</span>
+            <b>1× Verification</b>
+            <span>Attested once, inherited by every financier</span>
           </RevealItem>
           <RevealItem className="stat">
-            <b>
-              <CountUp to={850} prefix="< " suffix=" ms" duration={1.2} />
-            </b>
-            <span>Atomic DvP finality</span>
+            <b>T+0 Atomic DvP</b>
+            <span>Simultaneous cash &amp; title finality</span>
           </RevealItem>
           <RevealItem className="stat">
-            <b>Zero</b>
-            <span>Duplicate pledges accepted</span>
-          </RevealItem>
-          <RevealItem className="stat">
-            <b>
-              <CountUp to={100} suffix="%" />
-            </b>
-            <span>RBI and SEBI aligned</span>
+            <b>0 Duplicate Pledges</b>
+            <span>Enforced on-chain per claim fingerprint</span>
           </RevealItem>
         </RevealGroup>
       </section>
